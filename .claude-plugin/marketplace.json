@@ -1,0 +1,20 @@
+{
+  "name": "aadr",
+  "owner": {
+    "name": "Zimu Li",
+    "url": "https://github.com/neuroZ68"
+  },
+  "metadata": {
+    "description": "Agent Assisted Document Review (AADR): turn your slop into peaks."
+  },
+  "plugins": [
+    {
+      "name": "aadr",
+      "source": "./",
+      "description": "Comment on a long Markdown document like a shared doc and your agent makes the edits, with switchable review lenses and a review record.",
+      "version": "0.1.0",
+      "category": "productivity",
+      "keywords": ["writing", "review", "documents", "markdown"]
+    }
+  ]
+}

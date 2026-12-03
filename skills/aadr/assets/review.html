@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<style>/*{{CSS}}*/</style>
+</head>
+<body>
+<header class="mast">
+  <div class="mast-in">
+    <p class="kicker">AADR review &middot; <span id="file">{{FILE}}</span> &middot; <span id="round"></span></p>
+    <h1 id="doc-title">{{DOC_TITLE}}</h1>
+    <div class="progress" id="progress"></div>
+    <p class="agent" id="agent" hidden></p>
+  </div>
+</header>
+<div class="wrap">
+  <aside class="panel" id="panel" aria-label="Review panel">
+    <button class="panel-toggle" id="panel-toggle" aria-expanded="false" aria-controls="panel-body">Show findings</button>
+    <div class="panel-body" id="panel-body">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="t-findings" data-tab="findings" aria-selected="true">Findings <span class="n" id="n-findings"></span></button>
+        <button role="tab" id="t-comments" data-tab="comments" aria-selected="false" hidden>Comments <span class="n" id="n-comments"></span></button>
+        <button role="tab" id="t-lenses" data-tab="lenses" aria-selected="false">Lenses</button>
+      </div>
+      <section class="pane" id="p-findings" role="tabpanel" aria-labelledby="t-findings">
+        <p class="hint" id="howto"></p>
+        <div class="chips" id="chips"></div>
+        <div class="seg" id="statusf" role="group" aria-label="Show">
+          <button data-s="open" aria-pressed="true">Open</button><button data-s="closed" aria-pressed="false">Closed</button><button data-s="all" aria-pressed="false">All</button>
+        </div>
+        <div id="findings"></div>
+      </section>
+      <section class="pane" id="p-comments" role="tabpanel" aria-labelledby="t-comments" hidden>
+        <form class="composer" id="composer" hidden>
+          <p class="q" id="c-quote"></p>
+          <label class="sr" for="c-text">Comment</label>
+          <textarea id="c-text" rows="4" placeholder="What should change, or what is your question?"></textarea>
+          <div class="row">
+            <button type="submit" class="btn primary" id="c-send">Send to agent</button>
+            <button type="button" class="btn" id="c-draft">Save draft</button>
+            <button type="button" class="btn quiet" id="c-cancel">Cancel</button>
+          </div>
+        </form>
+        <div class="row" id="sendall-row" hidden><button class="btn primary" id="sendall">Send drafts</button></div>
+        <div id="comments"></div>
+      </section>
+      <section class="pane" id="p-lenses" role="tabpanel" aria-labelledby="t-lenses" hidden>
+        <p class="hint" id="lens-hint"></p>
+        <div id="lenses"></div>
+        <div class="row" id="rescan-row" hidden><button class="btn primary" id="rescan">Re-review with these lenses</button></div>
+      </section>
+    </div>
+  </aside>
+  <main class="reader">
+    <article id="doc" class="doc"><!--{{DOC}}--></article>
+  </main>
+</div>
+<button id="sel" class="sel" type="button" hidden>Comment</button>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script type="application/json" id="aadr-boot">{{BOOT}}</script>
+<script>/*{{JS}}*/</script>
+</body>
+</html>

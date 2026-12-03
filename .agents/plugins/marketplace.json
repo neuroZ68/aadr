@@ -1,0 +1,20 @@
+{
+  "name": "aadr",
+  "interface": {
+    "displayName": "AADR"
+  },
+  "plugins": [
+    {
+      "name": "aadr",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+[
+  {
+    "lens": "defensive",
+    "quote": "Although we are just a small team and cannot claim to know anything for certain, we humbly and tentatively suggest that it might perhaps be possible that AI-assisted review could potentially help some documents become somewhat less sloppy.",
+    "section": "Summary",
+    "severity": "high",
+    "note": "The opening sentence apologizes for the team, then stacks six hedges (humbly, tentatively, might, perhaps, potentially, somewhat) before the claim arrives.",
+    "suggestion": "This pilot study tests whether three rounds of AI-assisted review raise the quality of rough drafts."
+  },
+  {
+    "lens": "redundancy",
+    "quote": "In today's fast-paced digital landscape, documents are more important than ever.",
+    "section": "Summary",
+    "note": "A filler opener that could start any document about anything. Cut it."
+  },
+  {
+    "lens": "support",
+    "quote": "Removing em-dashes alone makes any text 40% more human, so we expect large gains.",
+    "section": "Summary",
+    "severity": "high",
+    "note": "A precise-sounding statistic with no source, a universal claim ('any text'), and an undefined unit ('more human'). It then carries the whole prediction.",
+    "suggestion": "Cut the statistic, or cite the study it comes from and say what it measured."
+  },
+  {
+    "lens": "vague",
+    "quote": "A significant number of stakeholders have expressed concerns about the vibes, and recent surveys show that most people stop reading after a while.",
+    "section": "Background",
+    "note": "Which stakeholders, how many, which surveys, how recent, most of whom, and after how long? Every quantity in the sentence is missing."
+  },
+  {
+    "lens": "facts",
+    "quote": "The average adult reads about 2,000 words per minute",
+    "section": "Background",
+    "severity": "high",
+    "verdict": "contradicted",
+    "note": "A meta-analysis of 190 studies puts silent reading of English non-fiction at about 238 words per minute, roughly an eighth of the figure given. At that rate a ten-page memo takes about 20 minutes, not three.",
+    "suggestion": "The average adult reads about 240 words per minute, so a ten-page memo takes about 20 minutes",
+    "sources": ["Brysbaert M (2019) How many words do we read per minute? A review and meta-analysis of reading rate. Journal of Memory and Language 109:104047"]
+  },
+  {
+    "lens": "references",
+    "quote": "As shown in Figure 3",
+    "section": "Background",
+    "note": "The document has no figures, so Figure 3 does not exist."
+  },
+  {
+    "lens": "redundancy",
+    "quote": "It goes without saying that bad documents are bad. In other words, documents that are not good are not good. To put it another way, peak is better than slop.",
+    "section": "Background",
+    "note": "Three sentences, one tautology, said three times. The paragraph also opens with 'delve into the rich tapestry'. All of it can go."
+  },
+  {
+    "lens": "consistency",
+    "quote": "Ten drafts will be collected from volunteers.",
+    "section": "Methods > Drafts",
+    "severity": "high",
+    "note": "The Summary and Limitations say 12 drafts; Methods says ten."
+  },
+  {
+    "lens": "gaps",
+    "quote": "A draft qualifies if it is sloppy enough.",
+    "section": "Methods > Drafts",
+    "note": "Missing: what counts as sloppy enough, who decides, the length range, and which kinds of document are in scope.",
+    "for": "the study lead"
+  },
+  {
+    "lens": "actionability",
+    "quote": "The draft is reviewed until it is peak.",
+    "section": "Methods > Procedure",
+    "note": "No reviewer, no stopping rule, and no definition of peak. The Summary says three rounds; this step says 'until it is peak'.",
+    "suggestion": "The draft goes through three rounds of review, each ending when the author has answered every open comment."
+  },
+  {
+    "lens": "terms",
+    "quote": "SVS",
+    "section": "Methods > Procedure",
+    "note": "SVS appears once and is never defined."
+  },
+  {
+    "lens": "gaps",
+    "quote": "Results are saved somewhere.",
+    "section": "Methods > Procedure",
+    "note": "Where, in what format, by whom, and for how long? A reader cannot reproduce the study or find its data."
+  },
+  {
+    "lens": "gaps",
+    "quote": "Reviewers will be compensated appropriately, and each review session should last a reasonable amount of time.",
+    "section": "Methods > Procedure",
+    "note": "Two decisions hidden behind 'appropriately' and 'reasonable': the payment (amount and source) and the session length."
+  },
+  {
+    "lens": "logic",
+    "quote": "Because everyone dislikes slop, any document that goes through AADR will come out peak. We will confirm this by asking each author whether their own document is now peak.",
+    "section": "Methods > Analysis",
+    "severity": "high",
+    "note": "The conclusion is assumed before the study runs, and the only test is the author grading their own work. Neither can show that review changed anything.",
+    "suggestion": "Two raters who did not see the review score each draft on the PQI before and after, blind to which version is which, and the scores are compared with a paired test."
+  },
+  {
+    "lens": "consistency",
+    "quote": "The budget for the full study is $500 (see Appendix B for the $5,000 breakdown).",
+    "section": "Methods > Analysis",
+    "note": "The same sentence gives two budgets, $500 and $5,000."
+  },
+  {
+    "lens": "references",
+    "quote": "see Appendix B",
+    "section": "Methods > Analysis",
+    "note": "There is no Appendix B (or Appendix A)."
+  },
+  {
+    "lens": "vague",
+    "quote": "Peak.",
+    "section": "Expected results",
+    "note": "The whole Expected results section is one word. State the outcome you expect, its direction, and roughly how large a change would count."
+  },
+  {
+    "lens": "defensive",
+    "quote": "We apologize in advance for any slop that remains in this proposal.",
+    "section": "Limitations",
+    "note": "An apology is not a limitation. Say what the design cannot show (for example, that 12 drafts from one department may not generalize) and stop there."
+  }
+]

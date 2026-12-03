@@ -1,0 +1,13 @@
+{
+  "name": "aadr",
+  "version": "0.1.0",
+  "description": "Agent Assisted Document Review: comment on a long Markdown document like a shared doc and your agent makes the edits. Switchable review lenses (gaps, defensive writing, vague points, fact check, and more), numbered findings, a private Claude artifact or a local review page, and a per-round review record.",
+  "author": {
+    "name": "Zimu Li",
+    "url": "https://github.com/neuroZ68"
+  },
+  "homepage": "https://github.com/neuroZ68/aadr",
+  "repository": "https://github.com/neuroZ68/aadr",
+  "license": "MIT",
+  "keywords": ["writing", "review", "editing", "documents", "markdown", "artifacts", "human-in-the-loop", "anti-defensive-writing", "fact-check"]
+}
