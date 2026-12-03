@@ -1,6 +1,6 @@
 ---
 name: aadr
-description: Agent Assisted Document Review (AADR). Use when someone wants to review or revise a long Markdown document (a paper, proposal, grant, report, thesis chapter, spec, or SOP) by commenting on it the way they would in a shared document. Renders the document as a review page, runs switchable review lenses (gaps, defensive writing, vague points, fact check, unsupported claims, inconsistencies, undefined terms, logic, cross-references, padding, organization, actionability), numbers every finding, and turns the reader's comments into edits to the Markdown source, one round at a time, with a review record. In Claude with artifacts the page is a private artifact and comments arrive through Send to Claude; in any other agent it is a local web page whose Send to agent queues comments for `aadr.py wait`. Triggers on "AADR", "review this document", "comment review", "review in an artifact", "open a review page", "check comments", "fill the gaps", and "turn the fact check lens on or off".
+description: Agent Assisted Document Review (AADR). Use when someone wants to review or revise a long Markdown document (a paper, proposal, grant, report, thesis chapter, spec, or SOP) by commenting on it the way they would in a shared document. Renders the document as a review page, runs switchable review lenses (gaps, defensive writing, vague points, fact check, unsupported claims, inconsistencies, undefined terms, logic, cross-references, padding, organization, actionability), numbers every finding, and turns the reader's comments into edits to the Markdown source, one round at a time, with a review record. In Claude with artifacts the page is a private artifact and comments arrive through Send to Claude; in any other agent it is a local web page whose Send to agent queues comments for `aadr.py wait`. Triggers on "AADR", "review this document", "comment review", "review in an artifact", "open a review page", "check comments", "fill the gaps", "grill me", and "turn the fact check lens on or off".
 ---
 
 # Agent Assisted Document Review (AADR)
@@ -65,7 +65,7 @@ AADR numbers each finding by its lens letter (G1, D2, V3, and so on). A number i
 
 ## 4. The comment loop, one round at a time
 
-1. **Collect the requests.** In artifact mode, read every open thread with the comment tool, oldest first, with the text it is anchored to, and skip a thread whose newest message is already your reply. Comments sent to Claude start a turn; plain comments never notify, so read them at the start of each turn and whenever the reader says "check comments". In local mode, the requests are the `pending` items from `AADR wait` (or `AADR pending`): each has an `id`, a `kind` (`comment`, `fix` for the Fix button on a finding, or `scan` for a re-review), the `quote` and `section` it is anchored to, a `finding` id when there is one, and the whole `thread`. The `events` list names findings the reader kept as written.
+1. **Collect the requests.** In artifact mode, read every open thread with the comment tool, oldest first, with the text it is anchored to, and skip a thread whose newest message is already your reply. Comments sent to Claude start a turn; plain comments never notify, so read them at the start of each turn and whenever the reader says "check comments". In local mode, the requests are the `pending` items from `AADR wait` (or `AADR pending`): each has an `id`, a `kind` (`comment`, `fix` for the Fix button on a finding, `scan` for a re-review, `grill` for the Grill me button, or `question` for the reader's answers in grill mode, section 6), the `quote` and `section` it is anchored to, a `finding` id when there is one, and the whole `thread`. The `events` list names findings the reader kept as written.
 2. **Catch up.** If the source changed since you last read it (the reader or a collaborator edited it), read it again before you weigh any comment. A finding whose quoted text is gone is either fixed or no longer applies: set it to `fixed` or `withdrawn`.
 3. **Decide what each request is.** It can be an edit; a question to answer; a fact that fills a gap; a request to keep the text (set the finding to `kept`); a lens change such as "turn on the fact check" (switch it, then run that lens); a re-review (run the lenses that are on and add only findings that are new); or something unclear, which you ask about in the thread without changing anything. A request outside the document gets the answer in the first rule.
 4. **Snapshot**, once per round, before the first edit: `AADR snapshot DOC`.
@@ -87,6 +87,26 @@ A team can add its own lenses to `.aadr/config.json`:
   "instructions": "Flag 'compared to' (use 'compared with'), dashes used as punctuation, and undefined abbreviations."}]}
 ```
 
-## 6. Finish
+## 6. Grill me
+
+Grill mode interviews the author about the decisions behind the document, instead of commenting on its sentences. The technique is adapted from the `grilling` skill by Matt Pocock ([mattpocock/skills](https://github.com/mattpocock/skills), MIT). Use it when the reader says "grill me", presses Grill me on the local page (a pending item of kind `grill`), or when the findings show decisions the author has not made rather than sentences to fix.
+
+1. **Map the decisions as a tree.** Read the document and list the decisions it rests on: its purpose and reader first, then the main claim and scope, then the choices that hang off those (method, numbers, owners, timeline, what counts as done). A gap or vague finding is often an unmade decision.
+2. **Facts are yours; decisions are the reader's.** Never ask what the document, its sources, or a quick check can answer: look it up and use it. Ask only what the author has to decide. Never answer a decision yourself, and never edit the document to settle one before the reader answers.
+3. **Ask the whole frontier, one round at a time.** The frontier is every decision whose prerequisites are settled: ask all of it in one round, and nothing that depends on an answer you have not heard. Give each question a short title and your recommended answer, worded so that "yes" accepts it. In local mode post the round in one call:
+
+   ```bash
+   AADR ask DOC --json - <<'EOF'
+   [{"title": "Who decides it is peak", "question": "Who judges that a draft is finished: the author, or someone else?",
+     "recommend": "Someone other than the author: two readers from another team, blind to the condition.",
+     "quote": "The draft is reviewed until it is peak.", "section": "Procedure"}]
+   EOF
+   ```
+
+   Each question becomes a speech bubble on its passage (or beside its section when `quote` is empty) with a Yes button for your recommendation. The reader's answers wait until they press Send answers, so `AADR wait` returns the whole round at once. In artifact mode Claude cannot start comment threads, so ask the round in the chat: number each question, quote the passage it is about, and put your recommendation on its own line after `➡️`.
+4. **Recompute after every round.** Each answer settles a decision and moves the frontier outward. Resolve the answered questions with `AADR resolve DOC c7 c8 c9`, then ask the next round. A "yes" means your recommendation. If the reader accepted every recommendation in a round, say so in one line and ask whether any deserves a harder look: a session with no pushback may have decided nothing. When a question cannot be settled by talking (how a figure should look, which of two openings reads better), say so and offer to draft both versions in the document for the reader to compare.
+5. **Confirm before you edit.** When the frontier is empty, ask one last question that lists the decisions, recommending "Yes, edit the document to match." Edit only after the reader says yes, then run a normal round (snapshot, edit, findings, record, commit). The record lists each decision as "Question 2.1: ... Decided: ...".
+
+## 7. Finish
 
 When the reader is done, run `AADR status DOC` and report the open findings by lens, the most important ones still open and who could resolve each, where the record is, and the commits made (none of them pushed). In local mode stop the page with `AADR stop DOC`. Leave `.aadr/` in place; it holds the record and the numbering for the next session.

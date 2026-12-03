@@ -34,7 +34,9 @@ CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline
 
 class ReviewServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # Reuse a port left in TIME_WAIT by a page that just stopped. Not on Windows, where SO_REUSEADDR
+    # would let a second process bind a port that is still in use.
+    allow_reuse_address = os.name != "nt"
 
     def __init__(self, addr, review: core.Review, token: str):
         self.review = review
@@ -213,6 +215,8 @@ class Handler(BaseHTTPRequestHandler):
             return {"sent": rv.send_all()}
         if path == "/api/scan":
             return rv.request_scan(s("note"))
+        if path == "/api/grill":
+            return rv.request_grill(s("note"))
         if path == "/api/lenses":
             on = [x for x in b.get("on", []) if isinstance(x, str)]
             off = [x for x in b.get("off", []) if isinstance(x, str)]
@@ -224,7 +228,7 @@ class Handler(BaseHTTPRequestHandler):
             if act == "send":
                 return rv.send_comment(cid)
             if act == "reply":
-                return rv.user_reply(cid, s("text"))
+                return rv.user_reply(cid, s("text"), send=b.get("send", True) is not False)
             if act == "resolve":
                 return rv.resolve_comment(cid, by="user")
             if act == "reopen":
@@ -249,6 +253,8 @@ def pick_port(preferred: int) -> int:
     candidates = ([preferred + k for k in range(20)] if preferred else []) + [0]
     for p in candidates:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if ReviewServer.allow_reuse_address:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 s.bind(("127.0.0.1", p))
                 return s.getsockname()[1]

@@ -32,7 +32,7 @@ from typing import Iterable, Optional
 
 import aadr_md
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parent / "assets"
 
@@ -97,7 +97,7 @@ LENSES = [
 FINDING_STATUSES = ("open", "fixed", "kept", "withdrawn")
 SEVERITIES = ("high", "medium", "low")
 RESULTS = ("changed", "not-changed", "answered", "kept", "question")
-COMMENT_KINDS = ("comment", "fix", "scan")
+COMMENT_KINDS = ("comment", "fix", "scan", "grill", "question")
 ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 PREFIX_RE = re.compile(r"^[A-Z]{1,2}$")
 NAME_RE = re.compile(r"^[^\W\d_][\w .,'’-]{1,79}$", re.U)
@@ -562,14 +562,15 @@ class Review:
             write_json(self.comments_path, data)
             return n
 
-    def user_reply(self, cid: str, text: str) -> dict:
+    def user_reply(self, cid: str, text: str, send: bool = True) -> dict:
+        """The reader replies. send=False holds the reply as a draft (grill answers wait for the whole round)."""
         text = (text or "").strip()
         if not text:
             raise AadrError("a reply needs text")
 
         def fn(c, _):
             c["thread"].append({"by": "user", "text": text[:8000], "at": now_iso(), "ts": time.time()})
-            c["status"] = "sent"
+            c["status"] = "sent" if send else "draft"
             c["ts"] = time.time()
         return self._edit_comment(cid, fn)
 
@@ -610,8 +611,8 @@ class Review:
             c = next((x for x in data["comments"] if x["id"] == cid), None)
             if not c:
                 raise AadrError(f"no such comment: {cid}")
-            if c["status"] != "draft":
-                raise AadrError("only a draft can be deleted")
+            if c["status"] != "draft" or c["kind"] == "question":
+                raise AadrError("only a draft comment can be deleted")
             data["comments"] = [x for x in data["comments"] if x["id"] != cid]
             write_json(self.comments_path, data)
 
@@ -630,6 +631,59 @@ class Review:
             text += " " + note.strip()
         return self.add_comment(text, kind="scan", send=True)
 
+    def request_grill(self, note: str = "") -> dict:
+        text = "Grill me about this document."
+        if note and note.strip():
+            text += " " + note.strip()
+        return self.add_comment(text, kind="grill", send=True)
+
+    def ask(self, items: list) -> tuple:
+        """Grill mode: post one round of the agent's questions, each a thread the reader answers.
+
+        Each item: question (required), recommend (required), title, quote, section, occurrence.
+        Returns (round, ids, warnings).
+        """
+        found = {}
+        for it in items:
+            q = str(it.get("quote") or "") if isinstance(it, dict) else ""
+            if q and q not in found:
+                found[q] = self.locate(q)
+        added, warnings = [], []
+        with self.lock():
+            data = read_json(self.comments_path, {"next": 1, "comments": []})
+            rnd = 1 + max((int(c.get("grill_round", 0)) for c in data["comments"]), default=0)
+            for i, it in enumerate(items, 1):
+                if not isinstance(it, dict):
+                    warnings.append(f"item {i}: not an object, skipped")
+                    continue
+                title = one_line(str(it.get("title") or ""), 120)
+                body = str(it.get("question") or it.get("text") or "").strip()
+                rec = str(it.get("recommend") or "").strip()
+                label = title or body[:40]
+                if not body:
+                    warnings.append(f"item {i}: needs a question, skipped")
+                    continue
+                if not rec:
+                    warnings.append(f"item {i} ({label}): needs a recommended answer, skipped")
+                    continue
+                quote = str(it.get("quote") or "")
+                if quote and not found.get(quote):
+                    warnings.append(f"item {i} ({label}): quote not found in the document; the question is kept beside its section")
+                now = time.time()
+                cid = f"c{data['next']}"
+                data["next"] += 1
+                data["comments"].append({
+                    "id": cid, "kind": "question", "status": "answered",
+                    "quote": quote[:2000] if found.get(quote) else "", "occurrence": _pos_int(it.get("occurrence", 1), 1),
+                    "section": str(it.get("section") or "")[:200], "finding": str(it.get("finding") or "")[:20],
+                    "created": now_iso(), "ts": now, "by": "agent", "grill_round": rnd, "q": len(added) + 1,
+                    "thread": [{"by": "agent", "title": title, "text": body[:8000], "recommend": rec[:2000],
+                                "at": now_iso(), "ts": now}],
+                })
+                added.append(cid)
+            write_json(self.comments_path, data)
+        return rnd, added, warnings
+
     def pending(self, mark_delivered: bool = True) -> dict:
         comments = [c for c in self.comments()["comments"] if c["status"] == "sent"]
         with self.lock():
@@ -645,7 +699,9 @@ class Review:
         out = []
         for c in sorted(comments, key=lambda c: c["created"]):
             item = {k: c[k] for k in ("id", "kind", "quote", "occurrence", "section", "finding")}
-            item["thread"] = [{"by": m["by"], "text": m["text"]} for m in c["thread"]]
+            if c["kind"] == "question":
+                item["grill_round"], item["q"] = c.get("grill_round"), c.get("q")
+            item["thread"] = [{k: m[k] for k in ("by", "title", "text", "recommend") if m.get(k)} for m in c["thread"]]
             if c.get("finding") in fmap:
                 f = fmap[c["finding"]]
                 item["finding_detail"] = {k: f.get(k) for k in ("id", "lens", "note", "suggestion", "status")}
@@ -706,6 +762,16 @@ class Review:
             fmap = {f["id"]: f for f in self.findings()["findings"]}
             covered = set()
             for c in self.comments()["comments"]:
+                if c["kind"] == "question":
+                    answers = [m for m in c["thread"] if m["by"] != "agent" and m.get("ts", 0) > since]
+                    if answers:
+                        ask = c["thread"][0]
+                        said = answers[-1]["text"]
+                        yes = re.fullmatch(r"(?i)\s*(yes|y|agreed|ok|okay|sure|go with (that|it|your recommendation))\W*", said)
+                        rows.append((f"Question {c.get('grill_round', '?')}.{c.get('q', '?')}: {ask.get('title') or ask['text']}",
+                                     c.get("section", ""),
+                                     f"Decided: {ask.get('recommend', '')} (accepted)" if yes else f"Decided: {said}"))
+                    continue
                 agent = [m for m in c["thread"] if m["by"] == "agent" and m.get("ts", 0) > since]
                 if not agent:
                     continue

@@ -230,8 +230,26 @@ def cmd_reply(a):
 
 def cmd_resolve(a):
     rv = core.Review(a.doc)
-    c = rv.resolve_comment(a.cid, by="agent")
-    print(f"{c['id']}: {c['status']}")
+    for cid in a.cid:
+        c = rv.resolve_comment(cid, by="agent")
+        print(f"{c['id']}: {c['status']}")
+
+
+def cmd_ask(a):
+    rv = core.Review(a.doc)
+    rv.ensure()
+    raw = _read_text_arg(None, a.json_file)
+    try:
+        items = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise core.AadrError(f"questions JSON does not parse: {e}")
+    if isinstance(items, dict):
+        items = items.get("questions", [items])
+    rnd, added, warnings = rv.ask(items)
+    print(f"round {rnd}: " + (", ".join(added) if added else "no questions added"))
+    for w in warnings:
+        print("warning: " + w)
+    return 0 if added else 1
 
 
 def cmd_snapshot(a):
@@ -390,9 +408,14 @@ def build_parser():
     sp.add_argument("--resolve", action="store_true")
     sp.set_defaults(fn=cmd_reply)
 
-    sp = doc(sub.add_parser("resolve", help="resolve a comment thread"))
-    sp.add_argument("cid")
+    sp = doc(sub.add_parser("resolve", help="resolve comment threads"))
+    sp.add_argument("cid", nargs="+")
     sp.set_defaults(fn=cmd_resolve)
+
+    sp = doc(sub.add_parser("ask", help="grill mode: post one round of questions for the reader"))
+    sp.add_argument("--json", dest="json_file", required=True, metavar="FILE",
+                    help="a JSON list of {question, recommend, title, quote, section}; - for stdin")
+    sp.set_defaults(fn=cmd_ask)
 
     doc(sub.add_parser("snapshot", help="copy the document into history before editing")).set_defaults(fn=cmd_snapshot)
 

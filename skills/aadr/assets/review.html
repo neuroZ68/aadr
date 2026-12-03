@@ -15,7 +15,7 @@
     <p class="kicker">AADR review &middot; <span id="file">{{FILE}}</span> &middot; <span id="round"></span></p>
     <h1 id="doc-title">{{DOC_TITLE}}</h1>
     <div class="progress" id="progress"></div>
-    <p class="agent" id="agent" hidden></p>
+    <div class="mast-row"><p class="agent" id="agent" hidden></p><button class="btn grill-btn" id="grill-btn" type="button" hidden></button></div>
   </div>
 </header>
 <div class="wrap">
@@ -55,6 +55,7 @@
 </div>
 <button id="sel" class="sel" type="button" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9.2L5 17.5v-3H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>Comment</button>
 <div id="pop" class="pop" role="dialog" aria-label="Comment thread" hidden></div>
+<div id="grillbar" class="grillbar" role="region" aria-label="Grill round" hidden></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script type="application/json" id="aadr-boot">{{BOOT}}</script>
 <script>/*{{JS}}*/</script>

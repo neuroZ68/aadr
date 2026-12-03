@@ -245,6 +245,9 @@ const READER = String(BOOT.reader || "").trim();
 const AGENT = String(BOOT.agent || "").trim() || "Agent";
 const AGENT_LOWER = AGENT === "Agent" ? "your agent" : AGENT;
 const STATUS_WORD = { draft: "Draft", sent: "Sent", answered: "Answered", resolved: "Resolved" };
+const QUESTION_WORD = { answered: "Your call", draft: "Answered, not sent", sent: "Sent", resolved: "Settled" };
+const statusWord = (c) => (c.kind === "question" ? QUESTION_WORD : STATUS_WORD)[c.status];
+const lastBy = (c) => c.thread[c.thread.length - 1].by;
 const RESULT_WORD = { changed: "Changed", "not-changed": "Not changed", kept: "Kept", question: "Question" };
 const svg = (d, extra) => `<svg viewBox="0 0 20 20" aria-hidden="true">${d}${extra || ""}</svg>`;
 const ICON = {
@@ -253,6 +256,8 @@ const ICON = {
   up: svg('<path d="M10 15.5v-11M5.4 9.1 10 4.5l4.6 4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
   check: svg('<path d="M4.5 10.5 8 14l7.5-8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>'),
   close: svg('<path d="M5.5 5.5l9 9m0-9-9 9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'),
+  flame: svg('<path d="M10.2 2.5c.4 2.6-1 4-2.2 5.3C6.8 9.1 5.6 10.5 5.6 12.6A4.4 4.4 0 0 0 10 17a4.4 4.4 0 0 0 4.4-4.4c0-1.9-.9-3.2-1.6-4.1-.2 1.3-.8 2.1-1.6 2.5.5-2.9-.2-6.1-1-8.5z" fill="currentColor"/>'),
+  arrow: svg('<path d="M4 10h11m-4-4.5L15.5 10 11 14.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>'),
 };
 function initials(name) {
   const p = name.split(/\s+/).filter(Boolean);
@@ -276,7 +281,9 @@ function msgHTML(m) {
   const ai = m.by === "agent";
   const tags = ai ? (m.result && RESULT_WORD[m.result] ? `<span class="pill ${m.result === "changed" ? "fixed" : ""}">${RESULT_WORD[m.result]}</span>` : "")
     + (m.commit ? `<code title="commit">${esc(m.commit.slice(0, 7))}</code>` : "") : "";
-  return `<div class="m${ai ? " ai" : ""}">${avatar(m.by)}<div class="meta"><b>${esc(ai ? AGENT : READER || "You")}</b><span>${esc(ago(m.at))}</span>${tags}</div><div class="body">${esc(m.text)}</div></div>`;
+  const title = m.title ? `<b class="qt">${esc(m.title)}</b>` : "";
+  const rec = m.recommend ? `<div class="rec"><span class="rl">${ICON.arrow}Recommended</span>${esc(m.recommend)}</div>` : "";
+  return `<div class="m${ai ? " ai" : ""}">${avatar(m.by)}<div class="meta"><b>${esc(ai ? AGENT : READER || "You")}</b><span>${esc(ago(m.at))}</span>${tags}</div><div class="body">${title}${esc(m.text)}${rec}</div></div>`;
 }
 function threadHTML(c) {
   const wait = c.status === "sent"
@@ -284,10 +291,11 @@ function threadHTML(c) {
   return c.thread.map(msgHTML).join("") + wait;
 }
 function composerHTML(kind, id) {
-  const ph = kind === "new" ? "Add a comment" : "Reply";
+  const ph = kind === "new" ? "Add a comment" : kind === "answer" ? "Or answer in your own words" : "Reply";
   const draft = (kind === "new" ? S.newDraft : S.replyDrafts[id]) || "";
   const foot = kind === "new"
     ? `<label class="sendto"><input type="checkbox" checked data-sendto> Send to ${esc(AGENT_LOWER)}</label>`
+    : kind === "answer" ? `<span class="note">Answers wait until you send the round</span>`
     : `<span class="note">Replies go to ${esc(AGENT_LOWER)}</span>`;
   return `<form class="cform" data-cform="${kind}" data-c="${esc(id || "")}">
     <div class="cbox"><span class="at">@${esc(AGENT)}</span><textarea rows="1" placeholder="${ph}" aria-label="${ph}" data-ct="${esc(id || "new")}">${esc(draft)}</textarea></div>
@@ -300,7 +308,7 @@ function anchorComments(doc) {
   const mk = (cls, id) => () => { const m = document.createElement("mark"); m.className = cls; if (id) m.dataset.c = id; return m; };
   for (const c of S.comments) {
     const open = S.pop && S.pop.id === c.id;
-    if (c.kind === "scan" || (c.status === "resolved" && !S.showResolved && !open)) continue;
+    if (c.kind === "scan" || c.kind === "grill" || (c.status === "resolved" && !S.showResolved && !open)) continue;
     const r = c.quote ? locate(c.quote, c.occurrence) : null;
     if (r) {
       const marks = wrapRange(r, mk(`cm ${c.status}${open ? " active" : ""}`, c.id));
@@ -346,9 +354,10 @@ function positionPins() {
     const last = c ? c.thread[c.thread.length - 1] : null;
     const who = c && last.by === "agent" && c.status !== "resolved" ? "agent" : "user";
     const n = c ? c.thread.length : 0;
-    const badge = c && c.status === "sent" ? `<span class="badge wait"></span>` : n > 1 ? `<span class="badge">${n}</span>` : "";
-    const label = c ? `Comment thread, ${STATUS_WORD[c.status].toLowerCase()}${n > 1 ? `, ${n} messages` : ""}` : "New comment";
-    out.push(`<button type="button" class="pin ${c ? c.status : "new"}${S.pop && S.pop.id === id ? " on" : ""}" data-pin="${esc(id)}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px" aria-label="${esc(label)}">${avatar(who)}${badge}</button>`);
+    const q = c && c.kind === "question";
+    const badge = c && c.status === "sent" ? `<span class="badge wait"></span>` : q && c.status === "answered" ? `<span class="badge q">?</span>` : n > 1 ? `<span class="badge">${n}</span>` : "";
+    const label = c ? `${q ? "Question" : "Comment thread"}, ${statusWord(c).toLowerCase()}${n > 1 ? `, ${n} messages` : ""}` : "New comment";
+    out.push(`<button type="button" class="pin ${c ? c.status : "new"}${q ? " question" : ""}${S.pop && S.pop.id === id ? " on" : ""}" data-pin="${esc(id)}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px" aria-label="${esc(label)}">${avatar(who)}${badge}</button>`);
   }
   layer.innerHTML = out.join("");
 }
@@ -356,11 +365,13 @@ function positionPins() {
 /* the pop-up card: a new comment or one thread */
 function renderPop() {
   const pop = $("pop");
-  if (!LOCAL || !S.pop) { pop.hidden = true; pop.dataset.key = ""; return; }
+  if (!LOCAL || !S.pop) { pop.hidden = true; pop.dataset.key = ""; document.body.classList.remove("popopen"); return; }
   const id = S.pop.id;
   const c = id === "new" ? null : S.comments.find((x) => x.id === id);
   if (id !== "new" && !c) { closePop(); return; }
-  const mode = !c ? "new" : c.status === "draft" ? "draft" : c.status === "resolved" ? "resolved" : "reply";
+  const q = c && c.kind === "question";
+  const mode = !c ? "new" : c.status === "resolved" ? "resolved" : q ? (c.status === "sent" ? "qsent" : lastBy(c) === "agent" ? "ask" : "held")
+    : c.status === "draft" ? "draft" : "reply";
   const key = id + ":" + mode;
   if (pop.dataset.key !== key) {
     // Rebuild only when the kind of card changes, so a half-written reply survives live updates.
@@ -368,21 +379,26 @@ function renderPop() {
     pop.innerHTML = `<div class="pop-h"></div><p class="pop-q"></p><div class="msgs"></div><div class="pop-x"></div>`;
     const x = pop.querySelector(".pop-x");
     if (mode === "new" || mode === "reply") x.innerHTML = composerHTML(mode, c && c.id);
+    else if (mode === "ask") x.innerHTML = `<div class="row yesrow"><button class="btn primary" data-cact="yes" data-c="${c.id}">${ICON.check}Yes</button><span class="note">goes with the recommendation</span></div>` + composerHTML("answer", c.id);
+    else if (mode === "held") x.innerHTML = `<p class="note held">Saved for this round. Add to it below, or send the round from the bar.</p>` + composerHTML("answer", c.id);
+    else if (mode === "qsent") x.innerHTML = "";
     else if (mode === "draft") x.innerHTML = `<div class="row"><button class="btn primary" data-cact="send" data-c="${c.id}">Send to ${esc(AGENT_LOWER)}</button><button class="btn quiet" data-cact="delete" data-c="${c.id}">Delete</button></div>`;
     else x.innerHTML = `<div class="row"><button class="btn" data-cact="reopen" data-c="${c.id}">Reopen</button></div>`;
   }
-  const status = c ? `<span class="pill ${c.status}">${STATUS_WORD[c.status]}</span>` : "";
-  const resolve = c && (c.status === "sent" || c.status === "answered")
+  const status = c ? `<span class="pill ${c.status}${q ? " q" : ""}">${statusWord(c)}</span>` : "";
+  const resolve = c && !q && (c.status === "sent" || c.status === "answered")
     ? `<button class="ib" type="button" data-cact="resolve" data-c="${c.id}" title="Resolve" aria-label="Resolve">${ICON.check}</button>` : "";
-  pop.querySelector(".pop-h").innerHTML = `<span class="t">${esc($("doc-title").textContent)}</span>${status}${resolve}<button class="ib" type="button" data-popclose title="Close" aria-label="Close">${ICON.close}</button>`;
-  const q = c ? c.quote : (S.composing || {}).quote;
+  const head = q ? `Question ${c.q || ""} &middot; round ${c.grill_round || 1}` : esc($("doc-title").textContent);
+  pop.querySelector(".pop-h").innerHTML = `<span class="t">${head}</span>${status}${resolve}<button class="ib" type="button" data-popclose title="Close" aria-label="Close">${ICON.close}</button>`;
+  const quote = c ? c.quote : (S.composing || {}).quote;
   const qe = pop.querySelector(".pop-q");
-  qe.textContent = q || (c && c.kind === "fix" ? `Fix ${c.finding}` : "");
+  qe.textContent = quote || (c && c.kind === "fix" ? `Fix ${c.finding}` : "");
   qe.hidden = !qe.textContent;
   const msgs = pop.querySelector(".msgs");
   msgs.innerHTML = c ? threadHTML(c) : "";
   msgs.hidden = !c;
   pop.hidden = false;
+  document.body.classList.add("popopen");
   placePop();
 }
 function placePop() {
@@ -406,6 +422,7 @@ function closePop() {
   S.composing = null;
   $("pop").hidden = true;
   $("pop").dataset.key = "";
+  document.body.classList.remove("popopen");
   anchor();
 }
 function compose(info) {
@@ -443,11 +460,11 @@ async function submitForm(form) {
       S.pop = { id: j.id, at: S.pop && S.pop.at };
       toast(send ? `Sent to ${AGENT_LOWER}` : "Saved. Send it from its bubble when you are ready.");
     } else {
-      const id = form.dataset.c;
-      await api(`/api/comment/${id}/reply`, { text });
+      const id = form.dataset.c, held = form.dataset.cform === "answer";
+      await api(`/api/comment/${id}/reply`, { text, send: !held });
       delete S.replyDrafts[id];
       for (const x of document.querySelectorAll(`textarea[data-ct="${id}"]`)) { x.value = ""; syncSend(x); }
-      toast(`Sent to ${AGENT_LOWER}`);
+      toast(held ? "Answer saved. Send the round when you are ready." : `Sent to ${AGENT_LOWER}`);
     }
     await poll(true);
   } catch (e) {
@@ -456,17 +473,48 @@ async function submitForm(form) {
   }
 }
 
+/* grill mode: the agent asks a round of questions; answers wait until the reader sends the round */
+function renderGrill() {
+  if (!LOCAL) return;
+  const qs = S.comments.filter((c) => c.kind === "question");
+  const rnd = qs.reduce((m, c) => Math.max(m, c.grill_round || 0), 0);
+  const cur = qs.filter((c) => (c.grill_round || 0) === rnd && c.status !== "resolved");
+  const asked = S.comments.some((c) => c.kind === "grill" && c.status === "sent");
+  const btn = $("grill-btn");
+  btn.hidden = cur.length > 0;
+  btn.disabled = asked;
+  btn.innerHTML = `${ICON.flame}${asked ? "Grilling requested" : "Grill me"}`;
+  btn.title = "Your agent interviews you about the document's decisions, a round of questions at a time";
+  const bar = $("grillbar");
+  document.body.classList.toggle("grilling", cur.length > 0);
+  if (!cur.length) { bar.hidden = true; return; }
+  const done = cur.filter((c) => c.status !== "answered" || lastBy(c) !== "agent").length;
+  const next = cur.find((c) => c.status === "answered" && lastBy(c) === "agent");
+  const held = cur.filter((c) => c.status === "draft").length;
+  bar.hidden = false;
+  bar.innerHTML = cur.every((c) => c.status === "sent")
+    ? `<span class="dots"><i></i><i></i><i></i></span><span>Round ${rnd} sent. ${esc(AGENT === "Agent" ? "Your agent" : AGENT)} is working out what to ask next.</span>`
+    : `<span class="gi">${ICON.flame}</span><b>Round ${rnd}</b><span class="gn">${done} of ${cur.length} answered</span>`
+      + (next ? `<button class="btn" type="button" data-goc="${next.id}">Next question</button>` : "")
+      + `<button class="btn primary" type="button" id="send-round"${held ? "" : " disabled"}>Send ${held && held < done ? held + " " : ""}answers</button>`;
+}
+
 /* the Comments tab: every thread, including ones with no place in the text */
 function commentCard(c) {
   const pinned = !!S.cAnchors[c.id];
   const q = c.quote ? `<p class="q"${pinned ? ` data-goc="${esc(c.id)}"` : ""}>&ldquo;${esc(c.quote.length > 200 ? c.quote.slice(0, 199) + "…" : c.quote)}&rdquo;</p>` : "";
   let actions = "";
-  if (c.status === "draft") actions = `<div class="row"><button class="btn primary" data-cact="send" data-c="${c.id}">Send to ${esc(AGENT_LOWER)}</button><button class="btn quiet" data-cact="delete" data-c="${c.id}">Delete</button></div>`;
+  if (c.kind === "question") {
+    if (c.status === "answered" && lastBy(c) === "agent") actions = `<div class="row yesrow"><button class="btn primary" data-cact="yes" data-c="${c.id}">${ICON.check}Yes</button></div>` + composerHTML("answer", c.id);
+    else if (c.status === "draft") actions = `<p class="note held">Saved for this round.</p>`;
+  }
+  else if (c.status === "draft") actions = `<div class="row"><button class="btn primary" data-cact="send" data-c="${c.id}">Send to ${esc(AGENT_LOWER)}</button><button class="btn quiet" data-cact="delete" data-c="${c.id}">Delete</button></div>`;
   else if (c.status === "answered") actions = composerHTML("reply", c.id) + `<div class="row"><button class="btn quiet" data-cact="resolve" data-c="${c.id}">Resolve</button></div>`;
   else if (c.status === "resolved") actions = `<div class="row"><button class="btn quiet" data-cact="reopen" data-c="${c.id}">Reopen</button></div>`;
-  const kind = c.kind === "fix" ? `Fix ${esc(c.finding)}` : c.kind === "scan" ? "Re-review" : c.section ? esc(c.section) : "Comment";
-  return `<article class="card ccard${c.status === "resolved" ? " closed" : ""}" id="cc-${c.id}">
-    <h3><span class="id">${kind}</span><span class="pill ${c.status}">${STATUS_WORD[c.status]}</span></h3>${q}<div class="msgs">${threadHTML(c)}</div>${actions}</article>`;
+  const kind = c.kind === "fix" ? `Fix ${esc(c.finding)}` : c.kind === "scan" ? "Re-review" : c.kind === "grill" ? "Grill me"
+    : c.kind === "question" ? `Question ${c.grill_round || 1}.${c.q || ""}` : c.section ? esc(c.section) : "Comment";
+  return `<article class="card ccard${c.kind === "question" ? " qcard" : ""}${c.status === "resolved" ? " closed" : ""}" id="cc-${c.id}">
+    <h3><span class="id">${kind}</span><span class="pill ${c.status}${c.kind === "question" ? " q" : ""}">${statusWord(c)}</span></h3>${q}<div class="msgs">${threadHTML(c)}</div>${actions}</article>`;
 }
 function renderComments() {
   if (!LOCAL) return;
@@ -531,7 +579,12 @@ function goToFinding(id, fromDoc) {
 }
 function goToThread(id) {
   const a = S.cAnchors[id];
-  if (!a) return;
+  if (!a) {
+    setTab("comments"); openPanel();
+    const card = $("cc-" + id);
+    if (card) { card.scrollIntoView({ block: "nearest", behavior: "smooth" }); card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash"); }
+    return;
+  }
   (a.marks ? a.marks[0] : a.heading).scrollIntoView({ block: "center" });
   openPop(id);
 }
@@ -582,6 +635,7 @@ document.addEventListener("click", (e) => {
       return compose({ quote: marks ? f.quote : "", section: f.section || "", occurrence: f.occurrence || 1, prefix: `About ${f.id}: `, rect: t.getBoundingClientRect() });
     }
   }
+  if (t.dataset.cact === "yes") return act(`/api/comment/${t.dataset.c}/reply`, { text: "Yes.", send: false }, "Saved: yes. Send the round when you are ready.");
   if (t.dataset.cact) {
     const id = t.dataset.c;
     if (t.dataset.cact === "delete" && S.pop && S.pop.id === id) closePop();
@@ -597,6 +651,8 @@ document.addEventListener("click", (e) => {
   }
   if (t.id === "rescan") { S.pendingLens = false; return act("/api/scan", {}, "Sent: re-review"); }
   if (t.id === "sendall") return act("/api/send-all", {}, `Drafts sent to ${AGENT_LOWER}`);
+  if (t.id === "send-round") return act("/api/send-all", {}, `Answers sent to ${AGENT_LOWER}`);
+  if (t.id === "grill-btn") return act("/api/grill", {}, "Asked for a grilling. The questions arrive as speech bubbles.");
 });
 document.addEventListener("submit", (e) => {
   const f = e.target.closest("form[data-cform]");
@@ -689,6 +745,8 @@ async function poll(force) {
     renderAll();
     if (!first) {
       if (docChanged) toast("The document was updated");
+      const fresh = S.comments.filter((c) => c.kind === "question" && before[c.id] === undefined);
+      if (fresh.length) toast(`${fresh.length} question${fresh.length === 1 ? "" : "s"} from ${AGENT === "Agent" ? "your agent" : AGENT}. Look for the speech bubbles.`);
       for (const c of S.comments) {
         const last = c.thread[c.thread.length - 1];
         if (before[c.id] !== undefined && c.thread.length > before[c.id] && last.by === "agent") { toast(`${AGENT === "Agent" ? "Your agent" : AGENT} replied`); break; }
@@ -700,7 +758,7 @@ async function poll(force) {
     a.innerHTML = `<span class="dot"></span>Lost the connection to the review server. Ask your agent to run <code>aadr.py serve</code> again.`;
   } finally { polling = false; }
 }
-function renderAll() { renderMast(); renderFindings(); renderComments(); renderLenses(); renderPop(); }
+function renderAll() { renderMast(); renderFindings(); renderComments(); renderLenses(); renderGrill(); renderPop(); }
 
 /* ---------- start ---------- */
 const hashTab = { "#review-comments": "comments", "#review-lenses": "lenses" }[location.hash];

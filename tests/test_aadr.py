@@ -200,6 +200,49 @@ class CommentTests(Tmp):
             self.rv.delete_comment(c["id"])
 
 
+class GrillTests(Tmp):
+    Q = [{"title": "Population", "question": "Should the 24 adults be named as a group?", "recommend": "Yes: name the group.",
+          "quote": "We will recruit 24 adults.", "section": "Summary"},
+         {"question": "Which count is right?", "recommend": "24", "quote": "not in the text", "section": "Methods"},
+         {"question": "No recommendation"}]
+
+    def test_round_of_questions(self):
+        self.rv.request_grill()
+        p = self.rv.pending()["pending"]
+        self.assertEqual([x["kind"] for x in p], ["grill"])
+        rnd, ids, warn = self.rv.ask(self.Q)
+        self.assertEqual((rnd, ids), (1, ["c2", "c3"]))
+        self.assertTrue(any("needs a recommended answer" in w for w in warn))
+        self.assertTrue(any("quote not found" in w for w in warn))
+        cs = {c["id"]: c for c in self.rv.comments()["comments"]}
+        self.assertEqual(cs["c3"]["quote"], "")  # kept beside its section
+        self.assertEqual(cs["c2"]["status"], "answered")
+        # answers wait for the round
+        self.rv.user_reply("c2", "Yes.", send=False)
+        self.rv.user_reply("c3", "20, actually.", send=False)
+        self.assertEqual([x["id"] for x in self.rv.pending()["pending"]], ["c1"])
+        with self.assertRaises(core.AadrError):
+            self.rv.delete_comment("c2")
+        self.rv.send_all()
+        got = {x["id"]: x for x in self.rv.pending()["pending"]}
+        self.assertEqual(got["c2"]["thread"][0]["recommend"], "Yes: name the group.")
+        self.assertEqual(got["c2"]["grill_round"], 1)
+        rnd, _, _ = self.rv.ask(self.Q[:1])
+        self.assertEqual(rnd, 2)
+        out = self.rv.record(by="Zimu Li")
+        self.assertIn("Question 1.1: Population | Summary | Decided: Yes: name the group. (accepted)", out)
+        self.assertIn("Decided: 20, actually.", out)
+
+    def test_cli_ask(self):
+        f = self.dir / "q.json"
+        f.write_text(json.dumps(self.Q[:2]))
+        self.assertEqual(aadr.main(["ask", str(self.doc), "--json", str(f)]), 0)
+        self.assertEqual(aadr.main(["resolve", str(self.doc), "c1", "c2"]), 0)
+        self.assertTrue(all(c["status"] == "resolved" for c in self.rv.comments()["comments"]))
+        f.write_text("[]")
+        self.assertEqual(aadr.main(["ask", str(self.doc), "--json", str(f)]), 1)
+
+
 class RecordTests(Tmp):
     def test_record_round(self):
         self.rv.add_findings([{"lens": "vague", "quote": "might possibly help", "note": "Hedged | piped."}])
@@ -320,6 +363,11 @@ class ServerTests(Tmp):
         self.assertEqual(self.req("/api/lenses", {"on": ["structure"]})[0], 200)
         self.assertTrue(self.rv.lens_map()["structure"]["on"])
         self.assertEqual(self.req("/api/finding/Z9/keep", {})[0], 400)
+        self.assertEqual(self.req("/api/grill", {})[0], 200)
+        self.rv.ask([{"question": "Who?", "recommend": "Adults."}])
+        qid = self.rv.comments()["comments"][-1]["id"]
+        self.assertEqual(self.req(f"/api/comment/{qid}/reply", {"text": "Yes.", "send": False})[0], 200)
+        self.assertEqual(self.rv.comments()["comments"][-1]["status"], "draft")
 
 
 class GitTests(Tmp):

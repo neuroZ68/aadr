@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 · 2026-12-03
+
+- **Grill me.** The agent interviews the author about the decisions behind the document, adapted from Matt Pocock's `grilling` skill ([mattpocock/skills](https://github.com/mattpocock/skills), MIT). It asks one round at a time (the whole frontier of decisions whose prerequisites are settled), each question with a recommended answer worded so "yes" accepts it, looks up facts itself, and edits nothing until the reader confirms the decisions. On the local page the questions arrive as speech bubbles with a Yes button, answers wait for **Send answers**, and the record logs each decision.
+- New commands: `aadr ask DOC --json FILE` posts a round of questions; `aadr resolve` takes several thread ids.
+- A replacement page started right after `aadr stop` keeps its port instead of moving to the next one. Address reuse is off on Windows, where it would let a second process bind a port in use.
+
 ## 0.2.0 · 2026-12-03
 
 - The local review page now comments the way Claude artifacts do: select text, write in a pop-up card with an `@Agent` chip and a **Send to your agent** checkbox, and each thread stays in the text as a speech bubble. Bubbles pulse while the agent works, show the agent's avatar when it replies, and open into a thread with avatars, times, the agent's commit, reply, and resolve. On a phone, threads open as a bottom sheet.
