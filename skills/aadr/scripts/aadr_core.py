@@ -32,7 +32,7 @@ from typing import Iterable, Optional
 
 import aadr_md
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parent / "assets"
 
@@ -303,6 +303,18 @@ class Review:
 
     def lens_map(self) -> dict:
         return {l["id"]: l for l in self.lenses()}
+
+    def set_names(self, reader: Optional[str] = None, agent: Optional[str] = None) -> None:
+        """Display names for the review page: the reader's initials on their bubbles, and the agent's name."""
+        with file_lock(self.root / ".config.lock"):
+            user = read_json(self.config_path, default_config())
+            for key, val in (("reader", reader), ("agent", agent)):
+                if val is not None:
+                    val = val.strip()
+                    if val and not NAME_RE.match(val):
+                        raise AadrError(f"{key} name must start with a letter and use only letters, digits, spaces, and . , ' -")
+                    user[key] = val
+            write_json(self.config_path, user)
 
     def set_lenses(self, on: Iterable[str] = (), off: Iterable[str] = ()) -> list[dict]:
         known = self.lens_map()
@@ -809,6 +821,8 @@ class Review:
             "lenses": [{k: l[k] for k in ("id", "prefix", "name", "short", "on", "custom")} for l in self.lenses()],
             "round": st.get("round", 0),
             "generated": now_iso(),
+            "reader": str(self.config().get("reader") or "")[:60],
+            "agent": str(self.config().get("agent") or "")[:40],
         }
         if mode == "artifact":
             r = self.render_doc("artifact")

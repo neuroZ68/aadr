@@ -12,7 +12,7 @@
       "name": "aadr",
       "source": "./",
       "description": "Comment on a long Markdown document like a shared doc and your agent makes the edits, with switchable review lenses and a review record.",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "category": "productivity",
       "keywords": ["writing", "review", "documents", "markdown"]
     }

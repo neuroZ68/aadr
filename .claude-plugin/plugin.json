@@ -1,6 +1,6 @@
 {
   "name": "aadr",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Agent Assisted Document Review: comment on a long Markdown document like a shared doc and your agent makes the edits. Switchable review lenses (gaps, defensive writing, vague points, fact check, and more), numbered findings, a private Claude artifact or a local review page, and a per-round review record.",
   "author": {
     "name": "Zimu Li",

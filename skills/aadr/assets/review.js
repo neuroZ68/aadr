@@ -7,7 +7,7 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":
 const S = {
   lenses: BOOT.lenses || [], findings: BOOT.findings || [], comments: [], counts: BOOT.counts || null,
   round: BOOT.round || 0, v: "", docHash: "", tab: "findings", status: "open", hidden: new Set(), docHTML: null,
-  composing: null, replyDrafts: {}, pendingLens: null,
+  composing: null, replyDrafts: {}, newDraft: "", pendingLens: null, pop: null, cAnchors: {},
 };
 const store = {
   get(k, d) { try { const v = localStorage.getItem("aadr:" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -16,6 +16,7 @@ const store = {
 const storeKey = (BOOT.document && BOOT.document.file) || "doc";
 S.hidden = new Set(store.get(storeKey + ":hidden", []));
 S.status = store.get(storeKey + ":status", "open");
+S.showResolved = store.get(storeKey + ":showResolved", false);
 
 const lensById = () => Object.fromEntries(S.lenses.map((l) => [l.id, l]));
 const lensColor = (l) => (l && /^[A-Z]$/.test(l.prefix) && "GDVFSCTLRPOA".includes(l.prefix) ? `var(--l-${l.prefix})` : "var(--l-X)");
@@ -136,23 +137,13 @@ function anchor() {
     marks[0].setAttribute("aria-label", `Finding ${f.id}`);
     located[f.id] = marks;
   }
-  if (LOCAL) {
-    for (const c of S.comments) {
-      if (!c.quote || c.kind !== "comment") continue;
-      const r = locate(c.quote, c.occurrence);
-      if (!r) continue;
-      wrapRange(r, () => {
-        const m = document.createElement("mark");
-        m.className = "cm" + (c.status === "resolved" ? " done" : "");
-        m.dataset.c = c.id;
-        return m;
-      });
-    }
-  }
+  S.cAnchors = {};
+  if (LOCAL) anchorComments(doc);
   for (const m of doc.querySelectorAll("mark.f")) order.push(m.dataset.f);
   S.located = located;
   S.order = [...new Set(order)];
   applyVisibility();
+  positionPins();
 }
 function visible(f) {
   const l = lensById()[f.lens];
@@ -199,7 +190,7 @@ function renderMast() {
     a.className = "agent" + (sent ? " busy" : "");
     a.innerHTML = sent
       ? `<span class="dot"></span>${sent} sent to your agent. If nothing happens in a minute, tell it: &ldquo;check comments&rdquo;.`
-      : `<span class="dot"></span>Select any text to comment. Comments go to your agent when you send them.`;
+      : `<span class="dot"></span>Select any text to comment. Open a speech bubble to read its thread.`;
   }
 }
 
@@ -249,32 +240,250 @@ function renderFindings() {
     : "Select text in the document, write a comment, and choose <b>Send to Claude</b>. To act on a finding, comment on its highlight: &ldquo;fix&rdquo;, &ldquo;keep as is&rdquo;, or your question.";
 }
 
-/* ---------- comments panel (local) ---------- */
-const STATUS_WORD = { draft: "Draft", sent: "Sent, waiting for the agent", answered: "Answered", resolved: "Resolved" };
+/* ---------- comments (local): speech-bubble pins and pop-up threads, as in artifact comments ---------- */
+const READER = String(BOOT.reader || "").trim();
+const AGENT = String(BOOT.agent || "").trim() || "Agent";
+const AGENT_LOWER = AGENT === "Agent" ? "your agent" : AGENT;
+const STATUS_WORD = { draft: "Draft", sent: "Sent", answered: "Answered", resolved: "Resolved" };
+const RESULT_WORD = { changed: "Changed", "not-changed": "Not changed", kept: "Kept", question: "Question" };
+const svg = (d, extra) => `<svg viewBox="0 0 20 20" aria-hidden="true">${d}${extra || ""}</svg>`;
+const ICON = {
+  person: svg('<circle cx="10" cy="7" r="3.3" fill="currentColor"/><path d="M3.6 16.8a6.4 6.4 0 0 1 12.8 0z" fill="currentColor"/>'),
+  spark: svg('<path d="M10 2.2l1.9 5.1 5.1 1.9-5.1 1.9L10 16.2l-1.9-5.1L3 9.2l5.1-1.9z" fill="currentColor"/>'),
+  up: svg('<path d="M10 15.5v-11M5.4 9.1 10 4.5l4.6 4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
+  check: svg('<path d="M4.5 10.5 8 14l7.5-8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>'),
+  close: svg('<path d="M5.5 5.5l9 9m0-9-9 9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'),
+};
+function initials(name) {
+  const p = name.split(/\s+/).filter(Boolean);
+  return p.length ? (p[0][0] + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase() : "";
+}
+function avatar(by) {
+  if (by === "agent") return `<span class="av ai" title="${esc(AGENT)}">${ICON.spark}</span>`;
+  const i = initials(READER);
+  return `<span class="av me" title="${esc(READER || "You")}">${i ? esc(i) : ICON.person}</span>`;
+}
+function ago(iso) {
+  const t = Date.parse(iso);
+  if (!t) return "";
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 45) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+function msgHTML(m) {
+  const ai = m.by === "agent";
+  const tags = ai ? (m.result && RESULT_WORD[m.result] ? `<span class="pill ${m.result === "changed" ? "fixed" : ""}">${RESULT_WORD[m.result]}</span>` : "")
+    + (m.commit ? `<code title="commit">${esc(m.commit.slice(0, 7))}</code>` : "") : "";
+  return `<div class="m${ai ? " ai" : ""}">${avatar(m.by)}<div class="meta"><b>${esc(ai ? AGENT : READER || "You")}</b><span>${esc(ago(m.at))}</span>${tags}</div><div class="body">${esc(m.text)}</div></div>`;
+}
+function threadHTML(c) {
+  const wait = c.status === "sent"
+    ? `<div class="m wait">${avatar("agent")}<div class="meta"><span class="dots"><i></i><i></i><i></i></span><span>Sent. Waiting for ${esc(AGENT_LOWER)}</span></div></div>` : "";
+  return c.thread.map(msgHTML).join("") + wait;
+}
+function composerHTML(kind, id) {
+  const ph = kind === "new" ? "Add a comment" : "Reply";
+  const draft = (kind === "new" ? S.newDraft : S.replyDrafts[id]) || "";
+  const foot = kind === "new"
+    ? `<label class="sendto"><input type="checkbox" checked data-sendto> Send to ${esc(AGENT_LOWER)}</label>`
+    : `<span class="note">Replies go to ${esc(AGENT_LOWER)}</span>`;
+  return `<form class="cform" data-cform="${kind}" data-c="${esc(id || "")}">
+    <div class="cbox"><span class="at">@${esc(AGENT)}</span><textarea rows="1" placeholder="${ph}" aria-label="${ph}" data-ct="${esc(id || "new")}">${esc(draft)}</textarea></div>
+    <div class="crow">${foot}<button class="sendb" type="submit" aria-label="Send" title="Send (Enter)"${draft.trim() ? "" : " disabled"}>${ICON.up}</button></div></form>`;
+}
+
+/* where each thread sits in the document */
+function anchorComments(doc) {
+  const heads = [...doc.querySelectorAll("h1,h2,h3,h4,h5,h6")].filter((h) => !h.hidden);
+  const mk = (cls, id) => () => { const m = document.createElement("mark"); m.className = cls; if (id) m.dataset.c = id; return m; };
+  for (const c of S.comments) {
+    const open = S.pop && S.pop.id === c.id;
+    if (c.kind === "scan" || (c.status === "resolved" && !S.showResolved && !open)) continue;
+    const r = c.quote ? locate(c.quote, c.occurrence) : null;
+    if (r) {
+      const marks = wrapRange(r, mk(`cm ${c.status}${open ? " active" : ""}`, c.id));
+      if (marks.length) { S.cAnchors[c.id] = { marks }; continue; }
+    }
+    // The text changed (usually because the agent edited it): keep the bubble beside its section heading.
+    const want = normStr(c.section).toLowerCase();
+    const h = want && heads.find((x) => normStr(x.textContent).toLowerCase() === want);
+    if (h) S.cAnchors[c.id] = { heading: h };
+  }
+  if (S.composing && S.composing.quote) {
+    const r = locate(S.composing.quote, S.composing.occurrence);
+    const marks = r ? wrapRange(r, mk("cm active new")) : [];
+    if (marks.length) S.cAnchors.new = { marks };
+  }
+}
+function anchorRect(a) {
+  if (!a) return null;
+  if (a.marks && a.marks[0].isConnected) {
+    const r = a.marks[0].getClientRects()[0];
+    return r ? { left: r.left, top: r.top, bottom: r.bottom, x: r.left, y: r.top } : null;
+  }
+  if (a.heading && a.heading.isConnected) {
+    const rg = document.createRange();
+    rg.selectNodeContents(a.heading);
+    const rs = rg.getClientRects(), r = rs[rs.length - 1];
+    return r ? { left: r.left, top: r.top, bottom: r.bottom, x: r.right + 44, y: r.top + r.height * 0.85 } : null;
+  }
+  return null;
+}
+function positionPins() {
+  const layer = $("pins");
+  if (!LOCAL || !layer) return;
+  const base = layer.getBoundingClientRect();
+  const placed = [], out = [];
+  for (const [id, a] of Object.entries(S.cAnchors)) {
+    const r = anchorRect(a);
+    if (!r) continue;
+    let x = Math.max(r.x - base.left, 30 - base.left), y = r.y - base.top;  // keep the bubble on screen
+    while (placed.some((p) => Math.abs(p[0] - x) < 26 && Math.abs(p[1] - y) < 20)) x += 30;
+    placed.push([x, y]);
+    const c = id === "new" ? null : S.comments.find((k) => k.id === id);
+    const last = c ? c.thread[c.thread.length - 1] : null;
+    const who = c && last.by === "agent" && c.status !== "resolved" ? "agent" : "user";
+    const n = c ? c.thread.length : 0;
+    const badge = c && c.status === "sent" ? `<span class="badge wait"></span>` : n > 1 ? `<span class="badge">${n}</span>` : "";
+    const label = c ? `Comment thread, ${STATUS_WORD[c.status].toLowerCase()}${n > 1 ? `, ${n} messages` : ""}` : "New comment";
+    out.push(`<button type="button" class="pin ${c ? c.status : "new"}${S.pop && S.pop.id === id ? " on" : ""}" data-pin="${esc(id)}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px" aria-label="${esc(label)}">${avatar(who)}${badge}</button>`);
+  }
+  layer.innerHTML = out.join("");
+}
+
+/* the pop-up card: a new comment or one thread */
+function renderPop() {
+  const pop = $("pop");
+  if (!LOCAL || !S.pop) { pop.hidden = true; pop.dataset.key = ""; return; }
+  const id = S.pop.id;
+  const c = id === "new" ? null : S.comments.find((x) => x.id === id);
+  if (id !== "new" && !c) { closePop(); return; }
+  const mode = !c ? "new" : c.status === "draft" ? "draft" : c.status === "resolved" ? "resolved" : "reply";
+  const key = id + ":" + mode;
+  if (pop.dataset.key !== key) {
+    // Rebuild only when the kind of card changes, so a half-written reply survives live updates.
+    pop.dataset.key = key;
+    pop.innerHTML = `<div class="pop-h"></div><p class="pop-q"></p><div class="msgs"></div><div class="pop-x"></div>`;
+    const x = pop.querySelector(".pop-x");
+    if (mode === "new" || mode === "reply") x.innerHTML = composerHTML(mode, c && c.id);
+    else if (mode === "draft") x.innerHTML = `<div class="row"><button class="btn primary" data-cact="send" data-c="${c.id}">Send to ${esc(AGENT_LOWER)}</button><button class="btn quiet" data-cact="delete" data-c="${c.id}">Delete</button></div>`;
+    else x.innerHTML = `<div class="row"><button class="btn" data-cact="reopen" data-c="${c.id}">Reopen</button></div>`;
+  }
+  const status = c ? `<span class="pill ${c.status}">${STATUS_WORD[c.status]}</span>` : "";
+  const resolve = c && (c.status === "sent" || c.status === "answered")
+    ? `<button class="ib" type="button" data-cact="resolve" data-c="${c.id}" title="Resolve" aria-label="Resolve">${ICON.check}</button>` : "";
+  pop.querySelector(".pop-h").innerHTML = `<span class="t">${esc($("doc-title").textContent)}</span>${status}${resolve}<button class="ib" type="button" data-popclose title="Close" aria-label="Close">${ICON.close}</button>`;
+  const q = c ? c.quote : (S.composing || {}).quote;
+  const qe = pop.querySelector(".pop-q");
+  qe.textContent = q || (c && c.kind === "fix" ? `Fix ${c.finding}` : "");
+  qe.hidden = !qe.textContent;
+  const msgs = pop.querySelector(".msgs");
+  msgs.innerHTML = c ? threadHTML(c) : "";
+  msgs.hidden = !c;
+  pop.hidden = false;
+  placePop();
+}
+function placePop() {
+  const pop = $("pop");
+  if (pop.hidden || !S.pop) return;
+  const r = anchorRect(S.cAnchors[S.pop.id]) || S.pop.at;
+  if (!r) return;
+  const w = pop.offsetWidth, vw = document.documentElement.clientWidth;
+  pop.style.left = Math.max(12, Math.min(r.left - 6, vw - w - 12)) + window.scrollX + "px";
+  pop.style.top = r.bottom + window.scrollY + 12 + "px";
+}
+function openPop(id) {
+  S.composing = null;
+  S.pop = { id };
+  anchor();
+  renderPop();
+}
+function closePop() {
+  if (!S.pop) return;
+  S.pop = null;
+  S.composing = null;
+  $("pop").hidden = true;
+  $("pop").dataset.key = "";
+  anchor();
+}
+function compose(info) {
+  S.composing = { quote: info.quote, occurrence: info.occurrence, section: info.section };
+  S.newDraft = info.prefix || "";
+  const at = info.rect ? { left: info.rect.left, top: info.rect.top, bottom: info.rect.bottom } : null;
+  S.pop = { id: "new", at };
+  window.getSelection().removeAllRanges();
+  anchor();
+  renderPop();
+  const r = anchorRect(S.cAnchors.new) || at;
+  if (r && (r.top < 70 || r.bottom > window.innerHeight - 300)) { window.scrollBy({ top: r.top - window.innerHeight / 3 }); placePop(); }
+  const t = $("pop").querySelector("textarea");
+  if (t) { t.focus({ preventScroll: true }); t.selectionStart = t.selectionEnd = t.value.length; syncSend(t); }
+}
+function syncSend(t) {
+  t.style.height = "auto";
+  t.style.height = Math.min(t.scrollHeight, 220) + "px";
+  const f = t.closest("form");
+  if (f) f.querySelector(".sendb").disabled = !t.value.trim();
+}
+async function submitForm(form) {
+  const t = form.querySelector("textarea");
+  const text = t.value.trim();
+  if (!text) return;
+  const b = form.querySelector(".sendb");
+  b.disabled = true;
+  try {
+    if (form.dataset.cform === "new") {
+      const send = form.querySelector("[data-sendto]").checked;
+      const c = S.composing || {};
+      const j = await api("/api/comment", { text, quote: c.quote || "", section: c.section || "", occurrence: c.occurrence || 1, send });
+      S.composing = null;
+      S.newDraft = "";
+      S.pop = { id: j.id, at: S.pop && S.pop.at };
+      toast(send ? `Sent to ${AGENT_LOWER}` : "Saved. Send it from its bubble when you are ready.");
+    } else {
+      const id = form.dataset.c;
+      await api(`/api/comment/${id}/reply`, { text });
+      delete S.replyDrafts[id];
+      for (const x of document.querySelectorAll(`textarea[data-ct="${id}"]`)) { x.value = ""; syncSend(x); }
+      toast(`Sent to ${AGENT_LOWER}`);
+    }
+    await poll(true);
+  } catch (e) {
+    toast("Could not save: " + e.message);
+    b.disabled = false;
+  }
+}
+
+/* the Comments tab: every thread, including ones with no place in the text */
 function commentCard(c) {
-  const msgs = c.thread.map((m) => `<p class="msg${m.by === "agent" ? " by-agent" : ""}"><span class="who">${m.by === "agent" ? "Agent" : "You"}</span>${esc(m.text)}</p>`).join("");
-  const q = c.quote ? `<p class="q" data-goc="${esc(c.id)}">&ldquo;${esc(c.quote.length > 200 ? c.quote.slice(0, 199) + "…" : c.quote)}&rdquo;</p>` : "";
+  const pinned = !!S.cAnchors[c.id];
+  const q = c.quote ? `<p class="q"${pinned ? ` data-goc="${esc(c.id)}"` : ""}>&ldquo;${esc(c.quote.length > 200 ? c.quote.slice(0, 199) + "…" : c.quote)}&rdquo;</p>` : "";
   let actions = "";
-  if (c.status === "draft") actions = `<div class="row"><button class="btn primary" data-cact="send" data-c="${c.id}">Send to agent</button><button class="btn quiet" data-cact="delete" data-c="${c.id}">Delete</button></div>`;
-  else if (c.status === "answered") actions = `<label class="sr" for="r-${c.id}">Reply</label><textarea id="r-${c.id}" rows="2" data-reply="${c.id}" placeholder="Reply">${esc(S.replyDrafts[c.id] || "")}</textarea>
-    <div class="row"><button class="btn primary" data-cact="reply" data-c="${c.id}">Reply and send</button><button class="btn" data-cact="resolve" data-c="${c.id}">Resolve</button></div>`;
+  if (c.status === "draft") actions = `<div class="row"><button class="btn primary" data-cact="send" data-c="${c.id}">Send to ${esc(AGENT_LOWER)}</button><button class="btn quiet" data-cact="delete" data-c="${c.id}">Delete</button></div>`;
+  else if (c.status === "answered") actions = composerHTML("reply", c.id) + `<div class="row"><button class="btn quiet" data-cact="resolve" data-c="${c.id}">Resolve</button></div>`;
   else if (c.status === "resolved") actions = `<div class="row"><button class="btn quiet" data-cact="reopen" data-c="${c.id}">Reopen</button></div>`;
-  const kind = c.kind === "fix" ? `Fix ${esc(c.finding)}` : c.kind === "scan" ? "Re-review" : esc(c.id);
-  return `<article class="card${c.status === "resolved" ? " closed" : ""}" id="cc-${c.id}">
-    <h3><span class="id">${kind}</span>${c.section ? esc(c.section) + " " : ""}<span class="pill ${c.status}">${STATUS_WORD[c.status]}</span></h3>${q}${msgs}${actions}</article>`;
+  const kind = c.kind === "fix" ? `Fix ${esc(c.finding)}` : c.kind === "scan" ? "Re-review" : c.section ? esc(c.section) : "Comment";
+  return `<article class="card ccard${c.status === "resolved" ? " closed" : ""}" id="cc-${c.id}">
+    <h3><span class="id">${kind}</span><span class="pill ${c.status}">${STATUS_WORD[c.status]}</span></h3>${q}<div class="msgs">${threadHTML(c)}</div>${actions}</article>`;
 }
 function renderComments() {
   if (!LOCAL) return;
   const rank = { sent: 0, answered: 1, draft: 2, resolved: 3 };
   const list = [...S.comments].sort((a, b) => rank[a.status] - rank[b.status] || b.created.localeCompare(a.created));
-  const active = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.reply : null;
-  $("comments").innerHTML = list.length ? list.map(commentCard).join("") : `<p class="empty">No comments yet. Select text in the document to start one.</p>`;
-  if (active && $("r-" + active)) { const t = $("r-" + active); t.focus(); t.selectionStart = t.selectionEnd = t.value.length; }
+  const act = document.activeElement;
+  const keep = act && act.closest && act.closest("#comments") && act.dataset ? act.dataset.ct : null;
+  $("comments").innerHTML = list.length ? list.map(commentCard).join("") : `<p class="empty">No comments yet. Select any text in the document to start one.</p>`;
+  if (keep) { const t = $("comments").querySelector(`textarea[data-ct="${keep}"]`); if (t) { t.focus(); t.selectionStart = t.selectionEnd = t.value.length; } }
+  for (const t of $("comments").querySelectorAll("textarea")) syncSend(t);
   const drafts = S.comments.filter((c) => c.status === "draft").length;
   $("sendall-row").hidden = drafts < 2;
-  $("sendall").textContent = `Send ${drafts} drafts to agent`;
+  $("sendall").textContent = `Send ${drafts} drafts to ${AGENT_LOWER}`;
   const open = S.comments.filter((c) => c.status !== "resolved").length;
   $("n-comments").textContent = open || "";
+  $("c-hint").innerHTML = "Select text and choose <b>Comment</b>, or open a speech bubble in the document. Threads with no place in the text, such as Fix requests, live here.";
+  $("show-resolved").checked = S.showResolved;
 }
 
 /* ---------- lenses panel ---------- */
@@ -320,6 +529,12 @@ function goToFinding(id, fromDoc) {
     for (const m of marks) { m.classList.remove("flash"); void m.offsetWidth; m.classList.add("flash"); }
   }
 }
+function goToThread(id) {
+  const a = S.cAnchors[id];
+  if (!a) return;
+  (a.marks ? a.marks[0] : a.heading).scrollIntoView({ block: "center" });
+  openPop(id);
+}
 
 async function api(path, body) {
   const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-AADR-Token": BOOT.token }, body: JSON.stringify(body || {}) });
@@ -333,6 +548,11 @@ async function act(path, body, msg) {
 }
 
 document.addEventListener("click", (e) => {
+  // A click elsewhere in the document closes the card, as in artifact comments (an unsent comment stays open).
+  if (S.pop && !e.target.closest("#pop, .pin, mark.cm, #sel") && e.target.closest(".reader, .mast")) {
+    const t = $("pop").querySelector("textarea");
+    if (!(S.pop.id === "new" && t && t.value.trim())) closePop();
+  }
   const t = e.target.closest("button, mark, .ftag, [data-go], [data-goc]");
   if (!t) return;
   if (t.matches(".tabs button")) return setTab(t.dataset.tab);
@@ -344,27 +564,28 @@ document.addEventListener("click", (e) => {
     renderFindings(); applyVisibility(); return;
   }
   if (t.matches("#statusf button")) { S.status = t.dataset.s; store.set(storeKey + ":status", S.status); renderFindings(); applyVisibility(); return; }
+  if (t.dataset.pin) { if (S.pop && S.pop.id === t.dataset.pin) closePop(); else if (t.dataset.pin !== "new") openPop(t.dataset.pin); return; }
+  if (t.matches("mark.cm")) { if (!String(window.getSelection()) && t.dataset.c) openPop(t.dataset.c); return; }
   if (t.matches("mark.f, .ftag")) { if (!t.classList.contains("hide") && !String(window.getSelection())) goToFinding(t.dataset.f, true); return; }
-  if (t.matches("mark.cm")) { if (!String(window.getSelection())) { setTab("comments"); openPanel(); const c = $("cc-" + t.dataset.c); if (c) c.scrollIntoView({ block: "nearest", behavior: "smooth" }); } return; }
   if (t.dataset.go) return goToFinding(t.dataset.go, false);
-  if (t.dataset.goc) { const m = $("doc").querySelector(`mark.cm[data-c="${t.dataset.goc}"]`); if (m) m.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+  if (t.dataset.goc) return goToThread(t.dataset.goc);
+  if (t.hasAttribute("data-popclose")) return closePop();
   if (!LOCAL) return;
   if (t.dataset.act) {
     const f = S.findings.find((x) => x.id === t.dataset.f);
     if (t.dataset.act === "fix") return act(`/api/finding/${f.id}/fix`, {}, `Sent: fix ${f.id}`);
     if (t.dataset.act === "keep") return act(`/api/finding/${f.id}/keep`, {}, `${f.id} kept as written`);
     if (t.dataset.act === "reopen") return act(`/api/finding/${f.id}/reopen`, {}, `${f.id} reopened`);
-    if (t.dataset.act === "discuss") return compose({ quote: f.quote || "", section: f.section || "", occurrence: f.occurrence || 1, prefix: `About ${f.id}: ` });
+    if (t.dataset.act === "discuss") {
+      const marks = S.located && S.located[f.id];
+      if (marks) marks[0].scrollIntoView({ block: "center" });
+      return compose({ quote: marks ? f.quote : "", section: f.section || "", occurrence: f.occurrence || 1, prefix: `About ${f.id}: `, rect: t.getBoundingClientRect() });
+    }
   }
   if (t.dataset.cact) {
     const id = t.dataset.c;
-    if (t.dataset.cact === "reply") {
-      const text = ($("r-" + id) || {}).value || "";
-      if (!text.trim()) return toast("Write a reply first");
-      delete S.replyDrafts[id];
-      return act(`/api/comment/${id}/reply`, { text }, "Sent to agent");
-    }
-    return act(`/api/comment/${id}/${t.dataset.cact}`, {}, { send: "Sent to agent", resolve: "Resolved", reopen: "Reopened", delete: "Draft deleted" }[t.dataset.cact]);
+    if (t.dataset.cact === "delete" && S.pop && S.pop.id === id) closePop();
+    return act(`/api/comment/${id}/${t.dataset.cact}`, {}, { send: `Sent to ${AGENT_LOWER}`, resolve: "Resolved", reopen: "Reopened", delete: "Draft deleted" }[t.dataset.cact]);
   }
   if (t.dataset.lsw) {
     const l = S.lenses.find((x) => x.id === t.dataset.lsw);
@@ -375,15 +596,33 @@ document.addEventListener("click", (e) => {
     return act("/api/lenses", on ? { on: [l.id] } : { off: [l.id] }, `${l.name} ${on ? "on" : "off"}`);
   }
   if (t.id === "rescan") { S.pendingLens = false; return act("/api/scan", {}, "Sent: re-review"); }
-  if (t.id === "sendall") return act("/api/send-all", {}, "Drafts sent to agent");
-  if (t.id === "c-draft") return submitComposer(false);
-  if (t.id === "c-cancel") { closeComposer(); return; }
+  if (t.id === "sendall") return act("/api/send-all", {}, `Drafts sent to ${AGENT_LOWER}`);
+});
+document.addEventListener("submit", (e) => {
+  const f = e.target.closest("form[data-cform]");
+  if (f) { e.preventDefault(); submitForm(f); }
 });
 document.addEventListener("keydown", (e) => {
   if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("mark.f")) { e.preventDefault(); goToFinding(e.target.dataset.f, true); }
-  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.target.id === "c-text") { e.preventDefault(); submitComposer(true); }
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target.matches && e.target.matches("textarea[data-ct]")) {
+    e.preventDefault();
+    const f = e.target.closest("form");
+    if (f) submitForm(f);
+  }
+  if (e.key === "Escape" && S.pop) { e.preventDefault(); closePop(); }
 });
-document.addEventListener("input", (e) => { if (e.target.dataset && e.target.dataset.reply) S.replyDrafts[e.target.dataset.reply] = e.target.value; });
+document.addEventListener("input", (e) => {
+  const t = e.target;
+  if (!t.dataset || !t.dataset.ct) return;
+  if (t.dataset.ct === "new") S.newDraft = t.value; else S.replyDrafts[t.dataset.ct] = t.value;
+  syncSend(t);
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "show-resolved") return;
+  S.showResolved = e.target.checked;
+  store.set(storeKey + ":showResolved", S.showResolved);
+  anchor(); renderComments();
+});
 
 /* selection -> comment (local) */
 function selectionInfo() {
@@ -417,36 +656,14 @@ function placeSelButton() {
   if (!info) { b.hidden = true; return; }
   S.selInfo = info;
   b.hidden = false;
-  const top = window.scrollY + info.rect.top - b.offsetHeight - 8;
-  const left = Math.min(window.scrollX + info.rect.left, window.scrollX + document.documentElement.clientWidth - b.offsetWidth - 12);
+  const top = window.scrollY + info.rect.top - b.offsetHeight - 10;
+  const left = Math.min(window.scrollX + info.rect.left + info.rect.width / 2 - b.offsetWidth / 2, window.scrollX + document.documentElement.clientWidth - b.offsetWidth - 12);
   b.style.top = Math.max(window.scrollY + 4, top) + "px";
   b.style.left = Math.max(8, left) + "px";
 }
 document.addEventListener("selectionchange", () => { clearTimeout(placeSelButton.t); placeSelButton.t = setTimeout(placeSelButton, 120); });
 $("sel").addEventListener("mousedown", (e) => e.preventDefault());
 $("sel").addEventListener("click", () => { if (S.selInfo) compose(S.selInfo); $("sel").hidden = true; });
-
-function compose(info) {
-  S.composing = { quote: info.quote, occurrence: info.occurrence, section: info.section };
-  setTab("comments"); openPanel();
-  $("composer").hidden = false;
-  $("c-quote").innerHTML = info.quote ? `&ldquo;${esc(info.quote.length > 240 ? info.quote.slice(0, 239) + "…" : info.quote)}&rdquo;${info.section ? ` <span class="src">&middot; ${esc(info.section)}</span>` : ""}` : "";
-  const t = $("c-text");
-  t.value = info.prefix || "";
-  t.focus();
-  $("composer").scrollIntoView({ block: "nearest" });
-}
-function closeComposer() { S.composing = null; $("composer").hidden = true; $("c-text").value = ""; }
-async function submitComposer(send) {
-  const text = $("c-text").value.trim();
-  if (!text) { toast("Write a comment first"); return; }
-  const c = S.composing || {};
-  const body = { text, quote: c.quote || "", section: c.section || "", occurrence: c.occurrence || 1, send };
-  closeComposer();
-  window.getSelection().removeAllRanges();
-  await act("/api/comment", body, send ? "Sent to agent" : "Draft saved");
-}
-$("composer").addEventListener("submit", (e) => { e.preventDefault(); submitComposer(true); });
 
 /* ---------- live state (local) ---------- */
 let polling = false;
@@ -474,17 +691,16 @@ async function poll(force) {
       if (docChanged) toast("The document was updated");
       for (const c of S.comments) {
         const last = c.thread[c.thread.length - 1];
-        if (before[c.id] !== undefined && c.thread.length > before[c.id] && last.by === "agent") { toast(`Your agent answered ${c.kind === "fix" ? c.finding : c.id}`); break; }
+        if (before[c.id] !== undefined && c.thread.length > before[c.id] && last.by === "agent") { toast(`${AGENT === "Agent" ? "Your agent" : AGENT} replied`); break; }
       }
     }
-    $("agent").dataset.offline = "";
   } catch (e) {
     const a = $("agent");
     a.hidden = false; a.className = "agent busy";
     a.innerHTML = `<span class="dot"></span>Lost the connection to the review server. Ask your agent to run <code>aadr.py serve</code> again.`;
   } finally { polling = false; }
 }
-function renderAll() { renderMast(); renderFindings(); renderComments(); renderLenses(); }
+function renderAll() { renderMast(); renderFindings(); renderComments(); renderLenses(); renderPop(); }
 
 /* ---------- start ---------- */
 const hashTab = { "#review-comments": "comments", "#review-lenses": "lenses" }[location.hash];
@@ -495,6 +711,10 @@ if (LOCAL) {
   poll(true);
   setInterval(() => { if (!document.hidden) poll(false); }, 1500);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(false); });
+  const relayout = () => { positionPins(); placePop(); };
+  if (window.ResizeObserver) new ResizeObserver(relayout).observe($("doc"));
+  window.addEventListener("resize", relayout);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(relayout);
 } else {
   S.round = BOOT.round || 0;
   setDoc(null);

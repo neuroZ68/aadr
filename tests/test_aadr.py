@@ -235,6 +235,16 @@ class PageTests(Tmp):
         for marker in ("{{BOOT}}", "/*{{CSS}}*/", "<!--{{DOC}}-->"):
             self.assertNotIn(marker, html)
 
+    def test_names_reach_the_page(self):
+        self.rv.set_names(reader="Zimu Li", agent="Codex")
+        boot = self.rv.boot("local", "t")
+        self.assertEqual((boot["reader"], boot["agent"]), ("Zimu Li", "Codex"))
+        with self.assertRaises(core.AadrError):
+            self.rv.set_names(agent="<script>")
+        html = self.rv.page("local", "t")
+        for marker in ('id="pins"', 'id="pop"', 'id="sel"', 'id="show-resolved"'):
+            self.assertIn(marker, html)
+
     def test_placeholders_in_document_are_not_filled(self):
         self.doc.write_text("# {{BOOT}} /*{{JS}}*/\n\n<!--{{DOC}}--> {{TITLE}}\n", encoding="utf-8")
         html = self.rv.page("artifact")
@@ -350,6 +360,7 @@ class CliTests(Tmp):
         self.assertEqual(aadr.main(["status", str(self.doc), "--json"]), 0)
         self.assertEqual(aadr.main(["finding", "set", str(self.doc), "Q1", "--status", "fixed"]), 1)
         self.assertEqual(aadr.main(["wait", str(self.doc), "--timeout", "0.2"]), 2)
+        self.assertEqual(aadr.main(["stop", str(self.doc)]), 0)
 
 
 if __name__ == "__main__":

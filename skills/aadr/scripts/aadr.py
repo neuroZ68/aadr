@@ -151,6 +151,8 @@ def cmd_render(a):
 def cmd_serve(a):
     rv = core.Review(a.doc)
     rv.ensure()
+    if a.reader is not None or a.agent is not None:
+        rv.set_names(reader=a.reader, agent=a.agent)
     live = _server_alive(rv)
     if live:
         print(f"AADR review page: {live['url']} (already running, pid {live['pid']})")
@@ -366,6 +368,8 @@ def build_parser():
     sp.add_argument("--port", type=int)
     sp.add_argument("--open", action="store_true", help="open it in the default browser")
     sp.add_argument("--background", action="store_true", help="start it detached and return")
+    sp.add_argument("--agent", help="your name on the page, for example Codex (saved in .aadr/config.json)")
+    sp.add_argument("--reader", help="the reader's name; their bubbles show its initials (saved)")
     sp.set_defaults(fn=cmd_serve)
 
     doc(sub.add_parser("stop", help="stop the local review page")).set_defaults(fn=cmd_stop)
