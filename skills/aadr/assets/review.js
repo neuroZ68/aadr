@@ -218,14 +218,20 @@ function findingCard(f) {
   const src = (f.sources || []).length ? `<p class="src">Checked: ${f.sources.map((s) => /^https?:\/\//.test(s) ? `<a href="${esc(s)}" target="_blank" rel="noopener noreferrer">${esc(s)}</a>` : esc(s)).join("; ")}</p>` : "";
   const res = closed && f.resolution ? `<p class="src">${esc(f.resolution)}</p>` : "";
   let actions = "";
+  // A finding that needs the author's decision is asked as a grilling question; answer it there.
+  const ask = !closed && S.comments.find((c) => c.kind === "question" && c.finding === f.id && c.status !== "resolved");
   if (LOCAL) {
+    const qn = ask ? `${ask.grill_round || 1}.${ask.q || ""}` : "";
     actions = closed
       ? `<div class="row"><button class="btn quiet" data-act="reopen" data-f="${esc(f.id)}">Reopen</button></div>`
-      : `<div class="row"><button class="btn primary" data-act="fix" data-f="${esc(f.id)}">Fix</button><button class="btn" data-act="discuss" data-f="${esc(f.id)}">Discuss</button><button class="btn quiet" data-act="keep" data-f="${esc(f.id)}">Keep as is</button></div>`;
+      : ask
+        ? `<div class="row"><button class="btn primary" data-goc="${esc(ask.id)}">${ask.status === "answered" ? `Answer question ${qn}` : `Question ${qn}: ${ask.status === "sent" ? "sent" : "answered"}`}</button><button class="btn quiet" data-act="keep" data-f="${esc(f.id)}">Keep as is</button></div>`
+        : `<div class="row"><button class="btn primary" data-act="fix" data-f="${esc(f.id)}">Fix</button><button class="btn" data-act="discuss" data-f="${esc(f.id)}">Discuss</button><button class="btn quiet" data-act="keep" data-f="${esc(f.id)}">Keep as is</button></div>`;
   }
+  const askNote = ask ? `<p class="src asked">This needs your decision, so your agent asked it as question ${ask.grill_round || 1}.${ask.q || ""}.</p>` : "";
   return `<article class="card${closed ? " closed" : ""}" id="card-${esc(f.id)}" style="--lc:${lensColor(l)}">
     <h3><span class="id">${esc(f.id)}</span>${esc(l.name)}${f.section ? ` &middot; ${esc(f.section)}` : ""} ${sev}${verdict}${st}</h3>
-    ${quote}<p>${esc(f.note)}</p>${sug}${who}${src}${res}${actions}</article>`;
+    ${quote}<p>${esc(f.note)}</p>${sug}${who}${src}${res}${askNote}${actions}</article>`;
 }
 function renderFindings() {
   renderChips();
@@ -308,7 +314,7 @@ function anchorComments(doc) {
   const mk = (cls, id) => () => { const m = document.createElement("mark"); m.className = cls; if (id) m.dataset.c = id; return m; };
   for (const c of S.comments) {
     const open = S.pop && S.pop.id === c.id;
-    if (c.kind === "scan" || c.kind === "grill" || (c.status === "resolved" && !S.showResolved && !open)) continue;
+    if (c.kind === "scan" || (c.status === "resolved" && !S.showResolved && !open)) continue;
     const r = c.quote ? locate(c.quote, c.occurrence) : null;
     if (r) {
       const marks = wrapRange(r, mk(`cm ${c.status}${open ? " active" : ""}`, c.id));
@@ -388,7 +394,7 @@ function renderPop() {
   const status = c ? `<span class="pill ${c.status}${q ? " q" : ""}">${statusWord(c)}</span>` : "";
   const resolve = c && !q && (c.status === "sent" || c.status === "answered")
     ? `<button class="ib" type="button" data-cact="resolve" data-c="${c.id}" title="Resolve" aria-label="Resolve">${ICON.check}</button>` : "";
-  const head = q ? `Question ${c.q || ""} &middot; round ${c.grill_round || 1}` : esc($("doc-title").textContent);
+  const head = q ? `Question ${c.grill_round || 1}.${c.q || ""}${c.finding ? ` &middot; settles ${esc(c.finding)}` : ""}` : esc($("doc-title").textContent);
   pop.querySelector(".pop-h").innerHTML = `<span class="t">${head}</span>${status}${resolve}<button class="ib" type="button" data-popclose title="Close" aria-label="Close">${ICON.close}</button>`;
   const quote = c ? c.quote : (S.composing || {}).quote;
   const qe = pop.querySelector(".pop-q");
@@ -473,18 +479,12 @@ async function submitForm(form) {
   }
 }
 
-/* grill mode: the agent asks a round of questions; answers wait until the reader sends the round */
+/* grilling: the agent asks a round of questions; answers wait until the reader sends the round */
 function renderGrill() {
   if (!LOCAL) return;
   const qs = S.comments.filter((c) => c.kind === "question");
   const rnd = qs.reduce((m, c) => Math.max(m, c.grill_round || 0), 0);
   const cur = qs.filter((c) => (c.grill_round || 0) === rnd && c.status !== "resolved");
-  const asked = S.comments.some((c) => c.kind === "grill" && c.status === "sent");
-  const btn = $("grill-btn");
-  btn.hidden = cur.length > 0;
-  btn.disabled = asked;
-  btn.innerHTML = `${ICON.flame}${asked ? "Grilling requested" : "Grill me"}`;
-  btn.title = "Your agent interviews you about the document's decisions, a round of questions at a time";
   const bar = $("grillbar");
   document.body.classList.toggle("grilling", cur.length > 0);
   if (!cur.length) { bar.hidden = true; return; }
@@ -511,7 +511,7 @@ function commentCard(c) {
   else if (c.status === "draft") actions = `<div class="row"><button class="btn primary" data-cact="send" data-c="${c.id}">Send to ${esc(AGENT_LOWER)}</button><button class="btn quiet" data-cact="delete" data-c="${c.id}">Delete</button></div>`;
   else if (c.status === "answered") actions = composerHTML("reply", c.id) + `<div class="row"><button class="btn quiet" data-cact="resolve" data-c="${c.id}">Resolve</button></div>`;
   else if (c.status === "resolved") actions = `<div class="row"><button class="btn quiet" data-cact="reopen" data-c="${c.id}">Reopen</button></div>`;
-  const kind = c.kind === "fix" ? `Fix ${esc(c.finding)}` : c.kind === "scan" ? "Re-review" : c.kind === "grill" ? "Grill me"
+  const kind = c.kind === "fix" ? `Fix ${esc(c.finding)}` : c.kind === "scan" ? "Re-review"
     : c.kind === "question" ? `Question ${c.grill_round || 1}.${c.q || ""}` : c.section ? esc(c.section) : "Comment";
   return `<article class="card ccard${c.kind === "question" ? " qcard" : ""}${c.status === "resolved" ? " closed" : ""}" id="cc-${c.id}">
     <h3><span class="id">${kind}</span><span class="pill ${c.status}${c.kind === "question" ? " q" : ""}">${statusWord(c)}</span></h3>${q}<div class="msgs">${threadHTML(c)}</div>${actions}</article>`;
@@ -652,7 +652,6 @@ document.addEventListener("click", (e) => {
   if (t.id === "rescan") { S.pendingLens = false; return act("/api/scan", {}, "Sent: re-review"); }
   if (t.id === "sendall") return act("/api/send-all", {}, `Drafts sent to ${AGENT_LOWER}`);
   if (t.id === "send-round") return act("/api/send-all", {}, `Answers sent to ${AGENT_LOWER}`);
-  if (t.id === "grill-btn") return act("/api/grill", {}, "Asked for a grilling. The questions arrive as speech bubbles.");
 });
 document.addEventListener("submit", (e) => {
   const f = e.target.closest("form[data-cform]");

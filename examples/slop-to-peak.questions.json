@@ -1,0 +1,25 @@
+[
+  {
+    "title": "Who has to say yes",
+    "question": "Who has to approve this proposal: the head of the Department of Vibes, or the funding committee?",
+    "recommend": "The funding committee. Open with the ask and the budget, and move the vibes to Background.",
+    "quote": "A proposal from the Department of Vibes, December 2026.",
+    "section": "Summary"
+  },
+  {
+    "title": "Who decides it is peak",
+    "question": "Who judges that a draft has reached peak: the author, or someone who did not write it?",
+    "recommend": "Someone who did not write it: two readers from another team, blind to which version is which.",
+    "quote": "The draft is reviewed until it is peak.",
+    "section": "Procedure",
+    "finding": "A1"
+  },
+  {
+    "title": "Which budget",
+    "question": "The proposal asks for $500 and for $5,000 in the same sentence. Which number is the ask?",
+    "recommend": "$5,000, with the breakdown written into the text instead of a missing appendix.",
+    "quote": "The budget for the full study is $500",
+    "section": "Analysis",
+    "finding": "C2"
+  }
+]

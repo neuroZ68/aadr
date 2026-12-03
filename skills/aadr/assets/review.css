@@ -37,11 +37,8 @@ button{font:inherit;color:inherit}
 .stats{color:var(--muted);font-size:14px}
 .bar{flex:1 1 220px;display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--rule);max-width:520px}
 .bar i{display:block;height:100%}
-.mast-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-top:12px}
-.agent{margin:0;font-size:14px;color:var(--muted);display:flex;align-items:center;gap:8px}
-.grill-btn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 14px 6px 11px;font-weight:600;color:var(--flame);border-color:color-mix(in srgb,var(--flame) 45%,var(--rule))}
-.grill-btn:hover{border-color:var(--flame);background:color-mix(in srgb,var(--flame) 8%,var(--card))}
-.grill-btn svg,.grillbar .gi svg{width:16px;height:16px}
+.agent{margin:12px 0 0;font-size:14px;color:var(--muted);display:flex;align-items:center;gap:8px}
+.grillbar .gi svg{width:16px;height:16px}
 .agent .dot{width:9px;height:9px;border-radius:50%;background:var(--ok);flex:none}
 .agent.busy .dot{background:var(--warn);animation:pulse 1.4s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
@@ -207,6 +204,7 @@ textarea{width:100%;font:16px/1.45 var(--sans);color:var(--ink);background:var(-
 .note{font-size:12.5px;color:var(--muted)}
 .note.held{margin:0 0 10px}
 .qcard{border-left-color:var(--flame)}
+.card .asked{color:var(--flame)}
 .grillbar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:22;display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;justify-content:center;background:var(--card);border:1px solid color-mix(in srgb,var(--flame) 50%,var(--rule));border-radius:999px;padding:8px 8px 8px 18px;box-shadow:var(--shadow);font-size:14px;max-width:calc(100vw - 24px)}
 .grillbar .gi{display:grid;color:var(--flame)}
 .grillbar .gn{color:var(--muted)}

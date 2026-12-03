@@ -412,9 +412,9 @@ def build_parser():
     sp.add_argument("cid", nargs="+")
     sp.set_defaults(fn=cmd_resolve)
 
-    sp = doc(sub.add_parser("ask", help="grill mode: post one round of questions for the reader"))
+    sp = doc(sub.add_parser("ask", help="post one round of questions for the reader (grilling)"))
     sp.add_argument("--json", dest="json_file", required=True, metavar="FILE",
-                    help="a JSON list of {question, recommend, title, quote, section}; - for stdin")
+                    help="a JSON list of {question, recommend, title, quote, section, finding}; - for stdin")
     sp.set_defaults(fn=cmd_ask)
 
     doc(sub.add_parser("snapshot", help="copy the document into history before editing")).set_defaults(fn=cmd_snapshot)

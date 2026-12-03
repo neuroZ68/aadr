@@ -202,31 +202,29 @@ class CommentTests(Tmp):
 
 class GrillTests(Tmp):
     Q = [{"title": "Population", "question": "Should the 24 adults be named as a group?", "recommend": "Yes: name the group.",
-          "quote": "We will recruit 24 adults.", "section": "Summary"},
+          "quote": "We will recruit 24 adults.", "section": "Summary", "finding": "V1"},
          {"question": "Which count is right?", "recommend": "24", "quote": "not in the text", "section": "Methods"},
          {"question": "No recommendation"}]
 
     def test_round_of_questions(self):
-        self.rv.request_grill()
-        p = self.rv.pending()["pending"]
-        self.assertEqual([x["kind"] for x in p], ["grill"])
         rnd, ids, warn = self.rv.ask(self.Q)
-        self.assertEqual((rnd, ids), (1, ["c2", "c3"]))
+        self.assertEqual((rnd, ids), (1, ["c1", "c2"]))
         self.assertTrue(any("needs a recommended answer" in w for w in warn))
         self.assertTrue(any("quote not found" in w for w in warn))
         cs = {c["id"]: c for c in self.rv.comments()["comments"]}
-        self.assertEqual(cs["c3"]["quote"], "")  # kept beside its section
-        self.assertEqual(cs["c2"]["status"], "answered")
+        self.assertEqual(cs["c2"]["quote"], "")  # kept beside its section
+        self.assertEqual((cs["c1"]["status"], cs["c1"]["finding"]), ("answered", "V1"))
+        self.assertEqual(self.rv.pending()["pending"], [])  # nothing for the agent until the reader answers
         # answers wait for the round
-        self.rv.user_reply("c2", "Yes.", send=False)
-        self.rv.user_reply("c3", "20, actually.", send=False)
-        self.assertEqual([x["id"] for x in self.rv.pending()["pending"]], ["c1"])
+        self.rv.user_reply("c1", "Yes.", send=False)
+        self.rv.user_reply("c2", "20, actually.", send=False)
+        self.assertEqual(self.rv.pending()["pending"], [])
         with self.assertRaises(core.AadrError):
-            self.rv.delete_comment("c2")
+            self.rv.delete_comment("c1")
         self.rv.send_all()
         got = {x["id"]: x for x in self.rv.pending()["pending"]}
-        self.assertEqual(got["c2"]["thread"][0]["recommend"], "Yes: name the group.")
-        self.assertEqual(got["c2"]["grill_round"], 1)
+        self.assertEqual(got["c1"]["thread"][0]["recommend"], "Yes: name the group.")
+        self.assertEqual((got["c1"]["grill_round"], got["c1"]["finding"]), (1, "V1"))
         rnd, _, _ = self.rv.ask(self.Q[:1])
         self.assertEqual(rnd, 2)
         out = self.rv.record(by="Zimu Li")
@@ -363,7 +361,6 @@ class ServerTests(Tmp):
         self.assertEqual(self.req("/api/lenses", {"on": ["structure"]})[0], 200)
         self.assertTrue(self.rv.lens_map()["structure"]["on"])
         self.assertEqual(self.req("/api/finding/Z9/keep", {})[0], 400)
-        self.assertEqual(self.req("/api/grill", {})[0], 200)
         self.rv.ask([{"question": "Who?", "recommend": "Adults."}])
         qid = self.rv.comments()["comments"][-1]["id"]
         self.assertEqual(self.req(f"/api/comment/{qid}/reply", {"text": "Yes.", "send": False})[0], 200)

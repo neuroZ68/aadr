@@ -215,8 +215,6 @@ class Handler(BaseHTTPRequestHandler):
             return {"sent": rv.send_all()}
         if path == "/api/scan":
             return rv.request_scan(s("note"))
-        if path == "/api/grill":
-            return rv.request_grill(s("note"))
         if path == "/api/lenses":
             on = [x for x in b.get("on", []) if isinstance(x, str)]
             off = [x for x in b.get("off", []) if isinstance(x, str)]

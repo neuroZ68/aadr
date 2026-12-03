@@ -32,7 +32,7 @@ from typing import Iterable, Optional
 
 import aadr_md
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parent / "assets"
 
@@ -97,7 +97,7 @@ LENSES = [
 FINDING_STATUSES = ("open", "fixed", "kept", "withdrawn")
 SEVERITIES = ("high", "medium", "low")
 RESULTS = ("changed", "not-changed", "answered", "kept", "question")
-COMMENT_KINDS = ("comment", "fix", "scan", "grill", "question")
+COMMENT_KINDS = ("comment", "fix", "scan", "question")
 ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 PREFIX_RE = re.compile(r"^[A-Z]{1,2}$")
 NAME_RE = re.compile(r"^[^\W\d_][\w .,'’-]{1,79}$", re.U)
@@ -631,16 +631,11 @@ class Review:
             text += " " + note.strip()
         return self.add_comment(text, kind="scan", send=True)
 
-    def request_grill(self, note: str = "") -> dict:
-        text = "Grill me about this document."
-        if note and note.strip():
-            text += " " + note.strip()
-        return self.add_comment(text, kind="grill", send=True)
-
     def ask(self, items: list) -> tuple:
-        """Grill mode: post one round of the agent's questions, each a thread the reader answers.
+        """Grilling: post one round of the agent's questions, each a thread the reader answers.
 
-        Each item: question (required), recommend (required), title, quote, section, occurrence.
+        Each item: question (required), recommend (required), title, quote, section, occurrence,
+        and finding (the finding the answer will settle, if any).
         Returns (round, ids, warnings).
         """
         found = {}

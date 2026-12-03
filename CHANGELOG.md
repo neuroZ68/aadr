@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 · 2026-12-03
+
+- **Every review grills the author.** Grilling is no longer a separate mode behind a button: the first pass ends with round 1 of questions, and each later round asks the next frontier. A problem the agent can fix is a finding with a suggestion; a problem only the author can settle is a question linked to its finding (`"finding": "A1"`), and that finding shows **Answer question 1.2** instead of Fix. Say "no questions" to get only the findings.
+- Removed the Grill me button and its request kind.
+- The example ships its first round of questions: `examples/slop-to-peak.questions.json`.
+
 ## 0.3.0 · 2026-12-03
 
 - **Grill me.** The agent interviews the author about the decisions behind the document, adapted from Matt Pocock's `grilling` skill ([mattpocock/skills](https://github.com/mattpocock/skills), MIT). It asks one round at a time (the whole frontier of decisions whose prerequisites are settled), each question with a recommended answer worded so "yes" accepts it, looks up facts itself, and edits nothing until the reader confirms the decisions. On the local page the questions arrive as speech bubbles with a Yes button, answers wait for **Send answers**, and the record logs each decision.
